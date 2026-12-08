@@ -3,12 +3,12 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { createPlanet } from './planet.js'
 import { store } from './store.js'
 import { list, add, chat, shared } from './db.js'
-import { today, autoSeason, autoTime, dailySpots, pickReward, eul } from './logic.js'
+import { today, autoSeason, autoTime, dailySpots, pickReward, eul, whoIsCalled } from './logic.js'
 import { DOGS, MEMORIES, ITEMS, PHOTOS, VIDEOS, LINES } from './config.js'
 
 const SEASON_KO = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' }
 const TIME_KO = { dawn: '새벽', day: '낮', dusk: '노을', night: '밤' }
-const PAGES = { star: '강아지별', book: '도감', photos: '사진', cinema: '상영관', letters: '편지', talk: '대화' }
+const PAGES = { star: '강아지별', book: '도감', photos: '사진', cinema: '상영관', letters: '편지' }
 const day = today()
 const mmdd = day.slice(5)
 const isSehee = new URLSearchParams(location.search).has('sehee') // 추억 상자 채우기 칸은 ?sehee 주소에서만 보인다
@@ -203,29 +203,40 @@ async function addMemory() {
     notify('저장하지 못했어. 잠시 뒤에 다시 해줘')
   }
 }
-// 대화: 기록은 남기지 않고 이 화면에 있는 동안만 보인다
-const talkDog = ref('dongi')
-const talks = reactive({ dongi: [], coco: [] })
+// 대화: 별 위에서 말을 건네면 말풍선으로 대답한다. 기록은 남기지 않는다
+const talks = { dongi: [], coco: [] }
 const talk = reactive({ text: '', busy: false, error: '' })
-const talkEnd = ref(null)
-async function sendTalk() {
-  const text = talk.text.trim(), id = talkDog.value, log = talks[id], d = DOGS[id]
-  if (!text || talk.busy) return
-  Object.assign(talk, { text: '', busy: true, error: '' })
+const talking = ref(false)
+async function ask(id, text) {
+  const log = talks[id], d = DOGS[id]
   log.push({ role: 'user', text })
+  planet.say(id, '음…')
   try {
     const about = [['좋아한 간식', d.snack], ['버릇', d.habit], ['별명', d.nick], ['가족이 남긴 말', d.word]]
       .filter(([, v]) => v && v !== '적어주기').map((p) => p.join(': ')).join(' / ').slice(0, 400)
-    log.push({ role: 'dog', text: await chat(id, about, log.slice(-11)) })
+    const reply = await chat(id, about, log.slice(-11))
+    log.push({ role: 'dog', text: reply })
+    return reply
   } catch (e) {
-    talk.text = log.pop().text // 못 보낸 말은 입력칸에 돌려놓는다
-    talk.error = e.message === 'busy' ? '오늘은 이야기를 많이 해서 졸린가 봐. 내일 다시 말 걸어줘.' : '말이 닿지 않았어요. 잠시 뒤에 다시 해주세요.'
+    log.pop()
+    throw e
   }
+}
+async function sendTalk() {
+  const text = talk.text.trim()
+  if (!text || talk.busy) return
+  Object.assign(talk, { text: '', busy: true, error: '' })
+  const ids = whoIsCalled(text)
+  const done = await Promise.allSettled(ids.map((id) => ask(id, text)))
+  // 말풍선이 겹치지 않게 한 아이씩 차례로 말한다
+  for (const [i, r] of done.entries()) if (r.status === 'fulfilled') await new Promise((ok) => setTimeout(ok, planet.say(ids[i], r.value)))
+  const failed = done.filter((r) => r.status === 'rejected')
+  if (failed.length === done.length) talk.text = text // 아무도 못 들었으면 입력칸에 돌려놓는다
+  if (failed.length) talk.error = failed[0].reason.message === 'busy' ? '오늘은 이야기를 많이 해서 졸린가 봐. 내일 다시 말 걸어줘.' : '말이 닿지 않았어요. 잠시 뒤에 다시 해주세요.'
   talk.busy = false
 }
-watch(() => talks[talkDog.value].length, () => talkEnd.value?.scrollIntoView({ block: 'nearest' }), { flush: 'post' })
 
-const dateKo =(iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
+const dateKo = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
 
 watch(modal, (m) => (!m ? dialog.value.close() : dialog.value.open || dialog.value.showModal()), { flush: 'post' })
 
@@ -270,12 +281,20 @@ onBeforeUnmount(() => {
       <a href="#photos"><span aria-hidden="true">📷</span>사진</a>
       <a href="#cinema"><span aria-hidden="true">🎬</span>상영관</a>
       <a href="#letters"><span aria-hidden="true">💌</span>편지</a>
-      <a href="#talk"><span aria-hidden="true">💬</span>대화</a>
     </nav>
 
     <p class="toast pen" role="status">{{ toast }}</p>
 
-    <div class="hud">
+    <form v-if="talking" class="talkbar" @submit.prevent="sendTalk">
+      <div class="say">
+        <input v-model="talk.text" maxlength="200" required autocomplete="off" aria-label="동이와 코코에게 하고 싶은 말" placeholder="동이야, 코코야" :disabled="!shared" />
+        <button class="btn" :disabled="talk.busy || !shared">{{ talk.busy ? '듣는 중…' : '말 건네기' }}</button>
+      </div>
+      <p v-if="talk.error" class="error" role="alert">{{ talk.error }}</p>
+      <p v-else class="hint">{{ shared ? '이름을 부르면 그 아이만 대답해요. AI가 말투를 흉내 내는 거예요.' : '아직 저장소가 연결되지 않아서 대화할 수 없어요.' }}</p>
+      <button type="button" class="btn quiet" @click="talking = false">대화 닫기</button>
+    </form>
+    <div v-else class="hud">
       <template v-if="!deco">
         <button class="hold" @pointerdown="grab($event, '🦴')" @pointermove="drag" @pointerup="release($event, 'snack')" @pointercancel="ghost.show = false" @click="keySnack">
           <span class="ico" aria-hidden="true">🦴</span>끌어서 간식
@@ -283,6 +302,7 @@ onBeforeUnmount(() => {
         <button class="hold" @pointerdown="grab($event, '🎾')" @pointermove="drag" @pointerup="release($event, 'ball')" @pointercancel="ghost.show = false" @click="keyBall">
           <span class="ico" aria-hidden="true">🎾</span>휙 던지기
         </button>
+        <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
         <button @click="openStorage"><span class="ico" aria-hidden="true">🧺</span>창고</button>
         <button @click="deco = true"><span class="ico" aria-hidden="true">🎀</span>꾸미기</button>
       </template>
@@ -446,29 +466,6 @@ onBeforeUnmount(() => {
             <footer><span>{{ l.name }}</span><time>{{ dateKo(l.created_at) }}</time></footer>
           </li>
         </ul>
-      </template>
-
-      <template v-else-if="page === 'talk'">
-        <h1>동이랑 코코랑 이야기</h1>
-        <p class="lead">AI가 동이와 코코의 말투를 흉내 내서 대답해요. 진짜 아이들의 말은 아니지만, 하고 싶은 말을 편하게 건네 보세요. 대화는 저장되지 않아요.</p>
-
-        <div class="seg" role="tablist" aria-label="누구와 이야기할까">
-          <button v-for="(d, id) in DOGS" :key="id" role="tab" :aria-selected="talkDog === id" @click="talkDog = id">{{ d.name }}</button>
-        </div>
-
-        <ul class="talk" aria-live="polite">
-          <li v-for="(m, i) in talks[talkDog]" :key="i" :class="m.role">{{ m.text }}</li>
-          <li v-if="talk.busy" class="dog wait">{{ DOGS[talkDog].name }}가 생각하는 중…</li>
-          <li ref="talkEnd" aria-hidden="true"></li>
-        </ul>
-
-        <form class="write" @submit.prevent="sendTalk">
-          <label for="say">{{ DOGS[talkDog].name }}에게 하고 싶은 말</label>
-          <input id="say" v-model="talk.text" maxlength="200" required autocomplete="off" :disabled="!shared" />
-          <button class="btn" :disabled="talk.busy || !shared">말 건네기</button>
-          <p v-if="talk.error" class="error" role="alert">{{ talk.error }}</p>
-          <p v-if="!shared" class="hint">아직 저장소가 연결되지 않아서 대화할 수 없어요.</p>
-        </form>
       </template>
     </main>
     <footer class="bye">거기서도 둘이 사이좋게</footer>

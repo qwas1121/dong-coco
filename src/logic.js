@@ -34,3 +34,9 @@ export function pickReward(memories, foundIds, items, rnd = Math.random) {
 
 // 받침에 따라 을/를
 export const eul = (w) => w + ((w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '을' : '를')
+
+// 말을 건넨 상대: 한 아이 이름만 부르면 그 아이만, 아니면 둘 다
+export function whoIsCalled(text) {
+  const d = text.includes('동이'), c = text.includes('코코')
+  return d === c ? ['dongi', 'coco'] : d ? ['dongi'] : ['coco']
+}

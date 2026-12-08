@@ -403,7 +403,9 @@ export function createPlanet(canvas, overlay, opts) {
         if (i >= text.length) clearInterval(d.typer)
       }, 55)
     }
-    d.hideT = setTimeout(() => (d.bubble.hidden = true), 2600 + text.length * 80)
+    const ms = 2600 + text.length * 80
+    d.hideT = setTimeout(() => (d.bubble.hidden = true), ms)
+    return ms // 말풍선이 떠 있는 시간
   }
 
   // ── 강아지 ──
@@ -933,6 +935,7 @@ export function createPlanet(canvas, overlay, opts) {
 
   return {
     setLook, setSparkles, setLetters, setLanterns, setWorn, dropSnack, throwBall,
+    say: (id, text) => say(dogs.find((d) => d.id === id), text),
     dispose() {
       io.disconnect()
       ro.disconnect()

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dailySpots, pickReward, eul, autoTime, autoSeason } from './logic.js'
+import { dailySpots, pickReward, eul, autoTime, autoSeason, whoIsCalled } from './logic.js'
 
 test('반짝이: 같은 날은 같은 자리, 다른 날은 다른 자리, 꼭대기 근처', () => {
   const a = dailySpots('2026-12-08')
@@ -23,4 +23,11 @@ test('을/를, 시간, 계절', () => {
   assert.equal(eul('뼈다귀'), '뼈다귀를')
   assert.deepEqual([5, 12, 18, 23].map(autoTime), ['dawn', 'day', 'dusk', 'night'])
   assert.deepEqual([4, 7, 10, 12].map(autoSeason), ['spring', 'summer', 'autumn', 'winter'])
+})
+
+test('말 건넨 상대: 이름을 부른 아이만, 아니면 둘 다', () => {
+  assert.deepEqual(whoIsCalled('동이야 뭐해?'), ['dongi'])
+  assert.deepEqual(whoIsCalled('코코야 뭐해?'), ['coco'])
+  assert.deepEqual(whoIsCalled('얘들아 뭐해?'), ['dongi', 'coco'])
+  assert.deepEqual(whoIsCalled('동이랑 코코 잘 지내?'), ['dongi', 'coco'])
 })

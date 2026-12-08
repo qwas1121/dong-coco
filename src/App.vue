@@ -32,6 +32,7 @@ const deco = ref(false)
 const toast = ref('')
 const modal = ref(null) // { type: 'profile' | 'reward' | 'letter' | 'storage', ... }
 const picked = ref(null) // 창고에서 고른 물건
+const chestTab = ref('items') // 창고 탭: items | memories
 const entries = ref([])
 const loadError = ref('')
 const form = reactive({ name: store.name, text: '', sending: false, sent: false, error: '' })
@@ -85,7 +86,8 @@ function onPaw() {
 
 // 창고
 function openStorage() {
-  picked.value = null
+  picked.value = ITEMS.find((it) => store.items[it.name]) || null // 가진 것 중 첫 번째를 골라 둔다
+  chestTab.value = 'items'
   modal.value = { type: 'storage' }
 }
 function toggleWorn(key) {
@@ -282,19 +284,18 @@ onBeforeUnmount(() => {
       <section v-else-if="page === 'photos'">
         <p class="pen eyebrow">처음 만난 날부터</p>
         <h1>함께한 시간</h1>
-        <p class="lead">처음 만난 날부터 마지막까지, 사진을 옆으로 넘겨보면서 다시 만나.</p>
-        <ul class="strip" tabindex="0" aria-label="사진, 옆으로 넘겨 보기">
-          <li v-for="(p, i) in PHOTOS" :key="p.src" :style="{ '--tilt': (i % 2 ? 1.5 : -1.5) + 'deg' }">
-            <img :src="p.src" :alt="p.caption" loading="lazy" />
-            <span class="pen">{{ p.caption }}</span>
+        <p class="lead">처음 만난 날부터 마지막까지. 사진을 누르면 크게 볼 수 있어.</p>
+        <ul class="album">
+          <li v-for="p in PHOTOS" :key="p.src">
+            <button :aria-label="(p.caption || '사진') + ' 크게 보기'" @click="modal = { type: 'photo', ...p }">
+              <img :src="p.src" :alt="p.caption || ''" loading="lazy" />
+            </button>
           </li>
           <template v-if="!PHOTOS.length">
-            <li v-for="i in 4" :key="i" :style="{ '--tilt': (i % 2 ? 1.5 : -1.5) + 'deg' }">
-              <div class="blank">사진</div>
-              <span class="pen">세희가 고른 사진 자리</span>
-            </li>
+            <li v-for="i in 9" :key="i"><div class="blank">사진</div></li>
           </template>
         </ul>
+        <p v-if="!PHOTOS.length" class="empty">사진 칸은 세희가 고른 사진으로 채워 넣을 자리예요.</p>
       </section>
 
       <section v-else-if="page === 'cinema'">
@@ -373,28 +374,50 @@ onBeforeUnmount(() => {
       <p class="pen word">{{ modal.text }}</p>
       <small>{{ modal.name }} · {{ dateKo(modal.created_at) }}</small>
     </div>
-    <div v-else-if="modal?.type === 'storage'" class="sheet">
-      <p class="eyebrow pen">동이·코코의</p>
-      <h3>창고 <small>{{ itemCount }} / {{ ITEMS.length }}</small></h3>
-      <ul class="slots">
-        <li v-for="it in ITEMS" :key="it.key">
-          <button
-            class="slot" :class="{ worn: store.worn.includes(it.key) }" :disabled="!store.items[it.name]"
-            :aria-pressed="picked === it" :aria-label="store.items[it.name] ? it.name : '아직 못 찾은 물건'" @click="picked = it"
-          >
-            <span class="pic" aria-hidden="true">{{ store.items[it.name] ? it.icon : '?' }}</span>
-            <span v-if="store.items[it.name] > 1" class="count">{{ store.items[it.name] }}</span>
-            <span v-if="store.worn.includes(it.key)" class="using">사용 중</span>
-          </button>
-        </li>
-        <li v-for="i in 8 - ITEMS.length" :key="i"><span class="slot empty"></span></li>
-      </ul>
-      <div v-if="picked" class="detail">
-        <p><strong>{{ picked.name }}</strong><br /><small>{{ picked.use }}</small></p>
-        <button class="pill" @click="toggleWorn(picked.key)">{{ store.worn.includes(picked.key) ? '도로 넣기' : '꺼내 쓰기' }}</button>
+    <figure v-else-if="modal?.type === 'photo'" class="photo">
+      <img :src="modal.src" :alt="modal.caption || ''" />
+      <figcaption v-if="modal.caption">{{ modal.caption }}</figcaption>
+    </figure>
+    <div v-else-if="modal?.type === 'storage'" class="chest">
+      <div class="chest-tabs" role="tablist" aria-label="창고">
+        <button role="tab" :aria-selected="chestTab === 'items'" @click="chestTab = 'items'">물건</button>
+        <button role="tab" :aria-selected="chestTab === 'memories'" @click="chestTab = 'memories'">추억</button>
       </div>
-      <p v-else class="note">{{ itemCount ? '물건을 눌러서 입히거나 별에 놓아봐.' : '아직 비어 있어. 별 위 반짝이는 곳을 파면 물건이 나와.' }}</p>
+      <button class="chest-close" aria-label="창고 닫기" @click="dialog.close()">✕</button>
+      <div v-if="chestTab === 'items'" class="chest-body">
+        <ul class="slots">
+          <li v-for="it in ITEMS" :key="it.key">
+            <button
+              class="slot" :disabled="!store.items[it.name]" :aria-pressed="picked?.key === it.key"
+              :aria-label="store.items[it.name] ? it.name : '아직 못 찾은 물건'" @click="picked = it"
+            >
+              <span class="pic" aria-hidden="true">{{ store.items[it.name] ? it.icon : '?' }}</span>
+              <span v-if="store.items[it.name]" class="count">x{{ store.items[it.name] }}</span>
+              <span v-if="store.worn.includes(it.key)" class="using" aria-label="사용 중">✓</span>
+            </button>
+          </li>
+          <li v-for="i in 9 - ITEMS.length" :key="i"><span class="slot empty"></span></li>
+        </ul>
+        <aside class="detail" aria-live="polite">
+          <template v-if="picked">
+            <span class="tile" aria-hidden="true">{{ picked.icon }}</span>
+            <strong>{{ picked.name }}</strong>
+            <small>{{ picked.use }}</small>
+            <button class="use" @click="toggleWorn(picked.key)">{{ store.worn.includes(picked.key) ? '도로 넣기' : '꺼내 쓰기' }}</button>
+          </template>
+          <template v-else>
+            <span class="tile none" aria-hidden="true">?</span>
+            <small>별 위 반짝이는 곳을 파면 물건이 나와</small>
+          </template>
+        </aside>
+      </div>
+      <div v-else class="chest-body one">
+        <ul v-if="foundMemories.length" class="board memories pen">
+          <li v-for="m in foundMemories" :key="m.id">{{ m.text }}</li>
+        </ul>
+        <p v-else class="board">아직 찾은 추억이 없어.<br />반짝이는 곳을 파보자.</p>
+      </div>
     </div>
-    <button class="done" @click="dialog.close()">{{ modal?.type === 'reward' ? (modal.isMemory ? '도감에 담기' : '창고에 넣기') : '닫기' }}</button>
+    <button v-if="modal?.type !== 'storage'" class="done" @click="dialog.close()">{{ modal?.type === 'reward' ? (modal.isMemory ? '도감에 담기' : '창고에 넣기') : '닫기' }}</button>
   </dialog>
 </template>

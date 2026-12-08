@@ -12,6 +12,7 @@
 //   alter table entries enable row level security;
 //   create policy "read"  on entries for select using (true);
 //   create policy "write" on entries for insert with check (true);
+//   grant select, insert on entries to anon;
 // shortcut: 링크를 아는 사람은 누구나 쓸 수 있다(수정·삭제는 불가). 링크가 가족 밖으로 퍼지면 로그인을 붙일 것.
 
 const URL = import.meta.env.VITE_SUPABASE_URL
@@ -29,6 +30,13 @@ export async function list() {
   const r = await fetch(`${URL}/rest/v1/entries?select=*&order=created_at.asc`, { headers })
   if (!r.ok) throw new Error(`불러오기 실패 (${r.status})`)
   return r.json()
+}
+
+// 동이·코코와 대화 (supabase/functions/chat). messages: [{ role: 'user' | 'dog', text }]
+export async function chat(dog, about, messages) {
+  const r = await fetch(`${URL}/functions/v1/chat`, { method: 'POST', headers, body: JSON.stringify({ dog, about, messages }) })
+  if (!r.ok) throw new Error(r.status === 429 ? 'busy' : 'fail')
+  return (await r.json()).text
 }
 
 export async function add(kind, name, text = '') {

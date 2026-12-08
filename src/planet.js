@@ -144,13 +144,37 @@ export function createPlanet(canvas, overlay, opts) {
     hit.position.y = 0.25
     g.add(box(0.04, 0.32, 0.04, '#fbf7f2', 0, 0.15, 0), body, box(0.02, 0.12, 0.06, '#d98aa3', 0.1, 0.46, 0), hit)
   })
-  prop(1.0, 4.6, (g) => { // 야외 스크린
-    const film = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.34), new THREE.MeshBasicMaterial({ color: '#fbf7f2' }))
-    film.position.set(0, 0.42, 0.016)
-    const hit = hitBall(0.38, { kind: 'cinema' })
-    hit.position.y = 0.35
-    g.add(box(0.03, 0.62, 0.03, '#fbf7f2', -0.3, 0.3, 0), box(0.03, 0.62, 0.03, '#fbf7f2', 0.3, 0.3, 0), box(0.62, 0.4, 0.02, '#2b2340', 0, 0.42, 0), film, hit)
+  const flames = []
+  const cake = prop(0.6, 1.57, (g) => { // 생일 케이크: 2단 + 분홍 크림 + 초 세 개
+    const cyl = (r, h, color, y) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), L(color))
+      m.position.y = y
+      return m
+    }
+    g.add(cyl(0.23, 0.02, '#fbf7f2', 0.01), cyl(0.18, 0.13, '#fff6e6', 0.085), cyl(0.185, 0.03, '#f3c3d0', 0.16), cyl(0.12, 0.11, '#fff6e6', 0.225), cyl(0.125, 0.03, '#f3c3d0', 0.29))
+    for (let i = 0; i < 10; i++) { // 흘러내린 크림, 위에 올린 딸기
+      const a = i * 0.628
+      const drip = new THREE.Mesh(ball8, L('#f3c3d0'))
+      drip.position.set(Math.cos(a) * 0.18, 0.135 - (i % 2) * 0.012, Math.sin(a) * 0.18)
+      drip.scale.set(0.035, 0.04 + (i % 2) * 0.02, 0.035)
+      const berry = new THREE.Mesh(ball8, L('#e58aa6'))
+      berry.position.set(Math.cos(a) * 0.15, 0.185, Math.sin(a) * 0.15)
+      berry.scale.setScalar(0.024)
+      g.add(drip, berry)
+    }
+    for (const [x, z] of [[-0.055, 0.02], [0.055, 0.02], [0, -0.05]]) {
+      const flame = new THREE.Mesh(ball8, new THREE.MeshBasicMaterial({ color: '#ffe27a' }))
+      flame.position.set(x, 0.41, z)
+      flame.scale.set(0.016, 0.028, 0.016)
+      flames.push(flame)
+      const candle = cyl(0.01, 0.08, '#c9b8e8', 0.345)
+      candle.position.x = x
+      candle.position.z = z
+      g.add(candle, flame)
+    }
+    g.scale.setScalar(1.35)
   })
+  cake.visible = false
 
   // 나무: 계절마다 잎 색이 바뀐다
   const leafMat = L('#8fd17a'), trunkMat = L('#a58a7a')
@@ -317,6 +341,24 @@ export function createPlanet(canvas, overlay, opts) {
   }
 
   // ── 흙 알갱이 ──
+  // 생일 폭죽: 하늘에서 동그랗게 터졌다가 흩어진다
+  const sparks = []
+  const sparkBall = new THREE.SphereGeometry(0.04, 6, 4)
+  const fireMats = ['#f3c3d0', '#fff3b0', '#c9b8e8', '#fbf7f2', '#a8d8ea', '#e58aa6'].map((color) => new THREE.MeshBasicMaterial({ color }))
+  let nextFire = 0
+  function firework() {
+    const at = V()
+    do at.copy(dirFrom(0.2 + Math.random() * 1.1, Math.random() * 6.28)); while (at.dot(camFlat()) < -0.2) // 별 뒤에 가려지는 쪽은 피한다
+    at.multiplyScalar(3.4 + Math.random() * 1.6)
+    const mat = fireMats[Math.floor(Math.random() * fireMats.length)]
+    for (let i = 0; i < 28; i++) {
+      const m = new THREE.Mesh(sparkBall, mat)
+      m.position.copy(at)
+      scene.add(m)
+      sparks.push({ m, v: V().randomDirection().multiplyScalar(1.1 + Math.random() * 0.5), life: 1.3 })
+    }
+  }
+
   const bits = []
   const bitGeo = new THREE.SphereGeometry(0.02, 5, 4)
   const dirtMat = L('#8a6a52')
@@ -420,12 +462,7 @@ export function createPlanet(canvas, overlay, opts) {
     d.bubble.className = 'bubble'
     d.bubble.hidden = true
     d.bubble.setAttribute('aria-live', 'polite')
-    const tag = document.createElement('button')
-    tag.className = 'tag'
-    tag.textContent = d.name
-    tag.setAttribute('aria-label', d.name + ' 소개 보기')
-    tag.onclick = () => opts.onTag(d.id)
-    d.anchor.append(d.bubble, tag)
+    d.anchor.append(d.bubble)
     overlay.append(d.anchor)
 
     loader.load(import.meta.env.BASE_URL + 'models/' + def.file, (g) => {
@@ -771,7 +808,6 @@ export function createPlanet(canvas, overlay, opts) {
       if (u.kind === 'dog') say(u.dog, opts.pickLine(u.dog.id))
       else if (u.kind === 'dig') digAt(u)
       else if (u.kind === 'mail') opts.onGoto('letters')
-      else if (u.kind === 'cinema') opts.onGoto('cinema')
       else if (u.kind === 'flower') opts.onFlower(u.entry)
       else if (u.kind === 'chest') opts.onChest()
       else if (u.kind === 'paw') { pawPulse = 2; pawMat.opacity = 1; opts.onPaw() }
@@ -795,7 +831,8 @@ export function createPlanet(canvas, overlay, opts) {
     hemi.intensity = SUN[look.time] * 1.36
     grass.material.color.setScalar(SUN[look.time] / SUN.day)
     stars.material.opacity = STARS[look.time]
-    balloons.visible = look.mode === 'birthday'
+    balloons.visible = cake.visible = look.mode === 'birthday'
+    if (next.mode === 'birthday' && !reduced) { firework(); firework(); nextFire = t + 0.5 }
     lanterns.visible = look.mode === 'memorial'
     leafMat.color.set(s.tree)
     glow.material.opacity = look.time === 'night' ? 0.35 : 0.6
@@ -853,6 +890,14 @@ export function createPlanet(canvas, overlay, opts) {
       b.m.scale.setScalar(Math.max(0.01, b.life / 0.7))
       if ((b.life -= dt) <= 0) { scene.remove(b.m); bits.splice(i, 1) }
     }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const k = sparks[i]
+      k.v.multiplyScalar(1 - dt * 1.4)
+      k.v.y -= dt * 0.5
+      k.m.position.addScaledVector(k.v, dt)
+      k.m.scale.setScalar(Math.max(0.01, k.life / 1.3))
+      if ((k.life -= dt) <= 0) { scene.remove(k.m); sparks.splice(i, 1) }
+    }
     for (const s of sparkles.children) {
       s.userData.gem.rotation.y += dt * 2.5
       s.userData.gem.scale.setScalar(1 + Math.sin(t * 5 + s.userData.i) * 0.3)
@@ -863,6 +908,8 @@ export function createPlanet(canvas, overlay, opts) {
     }
     if (!reduced) {
       balloons.position.y = Math.sin(t * 0.8) * 0.08
+      for (const f of flames) f.scale.y = 0.028 + Math.sin(t * 18 + f.position.x * 40) * 0.006
+      if (look.mode === 'birthday' && t > nextFire) { firework(); nextFire = t + 0.5 + Math.random() * 0.9 }
       lanterns.rotation.y += dt * 0.04
       lanterns.position.y = Math.sin(t * 0.5) * 0.12
       clouds.rotation.y -= dt * 0.02

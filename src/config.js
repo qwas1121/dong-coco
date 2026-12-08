@@ -41,7 +41,8 @@ export const ITEMS = [
   { key: 'ball', name: '낡은 테니스공', icon: '🎾', use: '던지는 공으로 쓰기' },
 ]
 
-// { src: 'photos/01.jpg', caption: '처음 만난 날' }
+// { src: 'photos/01.jpg', date: '2021-05-03', folder: '산책', caption: '처음 만난 날' }
+// date 는 날짜별(달력), folder 는 폴더별 보기에 쓰인다. caption 은 없어도 된다.
 export const PHOTOS = []
 
 export const VIDEOS = [

@@ -212,7 +212,7 @@ async function ask(id, text) {
   log.push({ role: 'user', text })
   planet.say(id, '음…')
   try {
-    const about = [['좋아한 간식', d.snack], ['버릇', d.habit], ['별명', d.nick], ['가족이 남긴 말', d.word]]
+    const about = [['호칭과 말투', d.talk], ['좋아한 간식', d.snack], ['버릇', d.habit], ['별명', d.nick], ['가족이 남긴 말', d.word]]
       .filter(([, v]) => v && v !== '적어주기').map((p) => p.join(': ')).join(' / ').slice(0, 400)
     const reply = await chat(id, about, log.slice(-11))
     log.push({ role: 'dog', text: reply })

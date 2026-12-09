@@ -196,16 +196,52 @@ dialog small { color: var(--soft); font-size: 0.8125rem; }
 .cal button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--ink); }
 .cal img, .cal .blank { position: absolute; left: 4px; top: 22px; width: calc(100% - 8px); height: calc(100% - 26px); border-radius: 6px; object-fit: cover; }
 .cal i { position: absolute; right: 4px; top: 4px; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--ink); color: var(--cream); font: 500 0.6875rem/16px 'Noto Sans KR', sans-serif; text-align: center; }
-/* 폴더별: 사진이 겹쳐 꽂힌 책장 (기울이지 않고 좌우로만 비켜 놓는다) */
-.shelf { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px 16px; margin-top: 24px; }
-.shelf button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
-.shelf strong { display: block; font: 400 1.125rem/1.3 var(--title); }
-.shelf small { color: var(--soft); font-size: 0.8125rem; }
-.stack { position: relative; display: block; aspect-ratio: 1; margin-bottom: 10px; border-radius: 24px; background: var(--shelf); }
-.stack > * { position: absolute; left: 30%; top: 20%; width: 40%; height: 60%; border: 2px solid #fff; border-radius: 6px; object-fit: cover; box-shadow: 0 6px 12px -6px rgb(43 35 64 / 0.4); }
-.stack > :nth-child(1) { z-index: 1; }
-.stack > :nth-child(2) { left: 16%; top: 24%; height: 52%; }
-.stack > :nth-child(3) { left: 44%; top: 24%; height: 52%; }
+/* 폴더별: 테두리에 구멍이 난 우표 사진을 살짝 기울여 겹친 앨범 (사용자가 준 레퍼런스대로 기울인다) */
+.st img, .st .blank, .stamps img {
+  --r: 2px; /* 구멍 반지름 */
+  --holes: radial-gradient(var(--r), #0000 97%, #000) round calc(var(--r) * -1.5) calc(var(--r) * -1.5) / calc(var(--r) * 3) calc(var(--r) * 3),
+    linear-gradient(#000 0 0) no-repeat 50% / calc(100% - var(--r) * 3) calc(100% - var(--r) * 3);
+  display: block; width: 100%; aspect-ratio: 4 / 5; padding: calc(var(--r) * 2.6); border-radius: 0; background: #fff; object-fit: cover;
+  -webkit-mask: var(--holes); mask: var(--holes);
+}
+.st .blank { background: linear-gradient(#ece2da 0 0) content-box, #fff; }
+.albums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px; margin-top: 24px; }
+@media (min-width: 700px) { .albums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px 18px; } }
+.albums button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; transition: transform 0.14s var(--ease); }
+.albums button:active { transform: scale(0.97); }
+.albums strong { display: block; margin-top: 10px; font: 400 1.0625rem/1.3 var(--title); }
+.albums .when { display: block; margin-top: 2px; color: var(--soft); font-size: 0.8125rem; }
+.pile { position: relative; display: block; aspect-ratio: 1; border-radius: 16px; background: var(--shelf); }
+.pile small { position: absolute; right: 12px; bottom: 9px; color: var(--soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+/* 그림자는 우표마다 따로 줘야 겹친 흰 테두리끼리 구분된다 */
+.st { position: absolute; left: 28%; top: 14%; width: 44%; filter: drop-shadow(0 3px 5px rgb(43 35 64 / 0.2)); transition: translate 0.3s var(--ease); }
+.st:last-child { rotate: 4deg; translate: 4% 6%; }
+.st:nth-last-child(2) { rotate: -8deg; translate: -27% -2%; }
+.st:nth-last-child(3) { rotate: 7deg; translate: 25% -6%; }
+@media (hover: hover) {
+  .albums button:hover .st:nth-last-child(2) { translate: -33% -4%; }
+  .albums button:hover .st:nth-last-child(3) { translate: 31% -8%; }
+}
+/* 연 폴더: 우표를 흩어 붙이고 몇 장에는 소인 물결 */
+.album.stamps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 26px; margin-top: 22px; padding: 0 6px 16px; }
+@media (min-width: 700px) { .album.stamps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px 36px; } }
+.stamps img { --r: 3.5px; }
+.stamps li { position: relative; rotate: -3deg; }
+.stamps li:nth-child(3n+2) { rotate: 4deg; translate: 0 18px; }
+.stamps li:nth-child(3n) { rotate: -1.5deg; translate: 0 -4px; }
+.stamps button { overflow: visible; border-radius: 0; filter: drop-shadow(0 4px 7px rgb(43 35 64 / 0.16)); transition: translate 0.25s var(--ease), transform 0.14s var(--ease); }
+@media (hover: hover) { .stamps button:hover { translate: 0 -4px; } .stamps button:hover img { transform: none; } }
+.stamps li:nth-child(4n+2)::after {
+  content: ''; position: absolute; top: -12px; right: -18px; width: 64px; height: 40px; opacity: 0.55; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 40' fill='none' stroke='%232b2340' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M3 8q6.5-6 13 0t13 0 13 0 13 0'/%3E%3Cpath d='M3 16q6.5-6 13 0t13 0 13 0 13 0'/%3E%3Cpath d='M3 24q6.5-6 13 0t13 0 13 0 13 0'/%3E%3Cpath d='M3 32q6.5-6 13 0t13 0 13 0 13 0'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.folder-head { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; margin-top: 34px; }
+.folder-head button { grid-row: span 2; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -12px; border: 0; border-radius: 50%; background: none; color: var(--ink); }
+.folder-head h2 { margin-top: 0; }
+.folder-head > span { grid-row: span 2; color: var(--soft); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.folder-head p { grid-column: 2; color: var(--soft); font-size: 0.8125rem; }
+/* 고른 날짜·폴더 제목으로 내려올 때 위에 붙은 두 막대(56 + 68px)에 가리지 않게 */
+.page.photos h2, .folder-head { scroll-margin-top: 140px; }
 
 /* ── 사진 페이지: 하늘 아래 풀밭 가장자리에 두 아이가 앉아 있고, 그 아래로 깨끗한 사진첩이 이어진다 ──
    풀은 강아지별 봄 풀빛 다섯 가지로 한 번 그려 둔 SVG 세 겹(src/assets/grass-*.svg). 뒤 두 겹은 얼굴 뒤, 맨 앞 낮은 한 겹만 얼굴 앞. */

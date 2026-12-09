@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dailySpots, pickReward, eul, autoTime, autoSeason, whoIsCalled } from './logic.js'
+import { dailySpots, pickReward, eul, autoTime, autoSeason, whoIsCalled, familyTitle, seasonSpan } from './logic.js'
 
 test('반짝이: 같은 날은 같은 자리, 다른 날은 다른 자리, 꼭대기 근처', () => {
   const a = dailySpots('2026-12-08')
@@ -30,4 +30,17 @@ test('말 건넨 상대: 이름을 부른 아이만, 아니면 둘 다', () => {
   assert.deepEqual(whoIsCalled('코코야 뭐해?'), ['coco'])
   assert.deepEqual(whoIsCalled('얘들아 뭐해?'), ['dongi', 'coco'])
   assert.deepEqual(whoIsCalled('동이랑 코코 잘 지내?'), ['dongi', 'coco'])
+})
+
+test('폴더 계절: 같은 철이면 하나, 다르면 처음과 끝, 날짜 없으면 빈칸', () => {
+  const ko = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' }
+  assert.equal(seasonSpan([{ date: '2026-12-02' }, { date: '2026-12-27' }], ko), '2026년 겨울')
+  assert.equal(seasonSpan([{}, { date: '2025-04-01' }, { date: '2026-12-27' }], ko), '2025년 봄 – 2026년 겨울')
+  assert.equal(seasonSpan([{}], ko), '')
+})
+
+test('가족 호칭: 스스로 엄마라고 하면 엄마, 아니면 언니', () => {
+  assert.equal(familyTitle(['동이야 뭐해?']), '언니')
+  assert.equal(familyTitle(['코코야 동이엄마는 어디 있어?']), '언니')
+  assert.equal(familyTitle(['얘들아', '엄마 왔어']), '엄마')
 })

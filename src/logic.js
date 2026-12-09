@@ -40,3 +40,13 @@ export function whoIsCalled(text) {
   const d = text.includes('동이'), c = text.includes('코코')
   return d === c ? ['dongi', 'coco'] : d ? ['dongi'] : ['coco']
 }
+
+// 폴더 이름 아래 작은 글: 사진 날짜(오래된 순)로 "2026년 겨울", 철이 다르면 "2025년 봄 – 2026년 겨울"
+export function seasonSpan(photos, names) {
+  const d = photos.map((p) => p.date).filter(Boolean)
+  const label = (x) => `${x.slice(0, 4)}년 ${names[autoSeason(+x.slice(5, 7))]}`
+  return [...new Set([d[0], d.at(-1)].filter(Boolean).map(label))].join(' – ')
+}
+
+// 가족을 부르는 말: 대화에서 스스로 "엄마"라고 했으면 엄마, 아니면 언니 (동이엄마는 빼고 본다)
+export const familyTitle = (texts) => (texts.some((t) => t.replaceAll('동이엄마', '').includes('엄마')) ? '엄마' : '언니')

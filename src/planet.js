@@ -776,7 +776,9 @@ export function createPlanet(canvas, overlay, opts) {
   }
   let down = null
   const controls = new OrbitControls(camera, canvas)
-  controls.enableZoom = controls.enablePan = false
+  controls.enablePan = false
+  controls.zoomToCursor = true // 휠·두 손가락으로 가리킨 곳(애기들)에 다가간다. 가장 먼 거리는 fit()이 처음 거리로 정한다
+  controls.minDistance = 5 // 더 가까우면 폰처럼 좁은 화면에서 두 아이가 양옆으로 빠져나간다
   controls.enableDamping = true
   controls.rotateSpeed = 0.6
   controls.minPolarAngle = 0.95
@@ -787,10 +789,11 @@ export function createPlanet(canvas, overlay, opts) {
 
   const on = (type, fn, o) => canvas.addEventListener(type, fn, o)
   on('pointerdown', (e) => {
+    if (down) { down = null; controls.enableRotate = true; return } // 두 번째 손가락: 쓰다듬기 대신 확대
     const h = hitAt(e.clientX, e.clientY)
     down = { x: e.clientX, y: e.clientY, at: e.timeStamp, moved: 0, u: h?.object.userData }
     if (down.u?.kind === 'dog') {
-      controls.enabled = false
+      controls.enableRotate = false // 돌리기만 막는다. 꺼 버리면 손가락이 강아지 위에서 시작한 확대도 막힌다
       canvas.setPointerCapture(e.pointerId)
     }
   }, true)
@@ -803,7 +806,7 @@ export function createPlanet(canvas, overlay, opts) {
     if (down.u?.kind === 'dog' && down.moved > 10) petDog(down.u.dog, dist)
   })
   const up = (e) => {
-    controls.enabled = true
+    controls.enableRotate = true
     const u = down?.u
     if (e.type === 'pointerup' && u && down.moved < 10 && e.timeStamp - down.at < 500) {
       poke()
@@ -852,9 +855,11 @@ export function createPlanet(canvas, overlay, opts) {
     const tv = Math.tan((camera.fov * Math.PI) / 360)
     const dist = Math.max(2.75 / (tv * 0.6), 2.15 / (tv * camera.aspect))
     _a.copy(camera.position).sub(controls.target).setLength(dist)
-    controls.target.set(0, 0.2 * dist * tv, 0) // 행성을 화면 가운데보다 아래로
+    controls.target.copy(home.set(0, 0.2 * dist * tv, 0)) // 행성을 화면 가운데보다 아래로
+    controls.maxDistance = dist
     camera.position.copy(controls.target).add(_a)
   }
+  const home = V(), back = V()
   const ro = new ResizeObserver(fit)
   ro.observe(canvas)
   fit()
@@ -865,7 +870,15 @@ export function createPlanet(canvas, overlay, opts) {
     const dt = Math.min(0.05, (ms - last) / 1000 || 0)
     last = ms
     t += dt
-    if (!reduced && !controls.autoRotate && !activity && !down && t > resumeAt) controls.autoRotate = true
+    // 확대해 있으면 저절로 돌지 않고, 끝까지 물러나면 가리켰던 곳으로 비켜 간 행성을 다시 가운데로 데려온다
+    const zoomed = camera.position.distanceTo(controls.target) < controls.maxDistance - 0.01
+    if (!zoomed && controls.target.distanceToSquared(home) > 1e-6) {
+      back.subVectors(home, controls.target).multiplyScalar(reduced ? 1 : Math.min(1, dt * 4))
+      controls.target.add(back)
+      camera.position.add(back)
+    }
+    if (zoomed) controls.autoRotate = false
+    else if (!reduced && !controls.autoRotate && !activity && !down && t > resumeAt) controls.autoRotate = true
     controls.update()
     camera.updateMatrixWorld()
     scene.background.lerp(skyTo, Math.min(1, dt * 3))

@@ -1,9 +1,9 @@
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { createPlanet } from './planet.js'
 import { store } from './store.js'
 import { list, add, chat, shared } from './db.js'
-import { today, autoSeason, autoTime, dailySpots, pickReward, eul, whoIsCalled } from './logic.js'
+import { today, autoSeason, autoTime, dailySpots, pickReward, eul, whoIsCalled, familyTitle, seasonSpan } from './logic.js'
 import { DOGS, MEMORIES, ITEMS, PHOTOS, VIDEOS, LINES } from './config.js'
 
 const SEASON_KO = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' }
@@ -124,6 +124,9 @@ const swipe = (e) => {
   else if (Math.abs(e.clientX - swipeX) > 48) step(e.clientX < swipeX ? 1 : -1)
 }
 const dotted = (date) => (date || '').replaceAll('-', '.')
+// 날짜·폴더를 고르면 그 사진 목록 제목까지 내려 준다 (위에 붙은 막대 높이는 CSS scroll-margin-top)
+const listHead = ref(null)
+const reveal = () => nextTick(() => listHead.value?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
 
 // 창고
 function openStorage() {
@@ -225,7 +228,9 @@ async function ask(id, text) {
   log.push({ role: 'user', text })
   planet.say(id, '음…')
   try {
-    const about = [['호칭과 말투', d.talk], ['좋아한 간식', d.snack], ['버릇', d.habit], ['별명', d.nick], ['가족이 남긴 말', d.word]]
+    // 부르는 말은 하나만 정해 보낸다. "엄마라고 하면 엄마" 같은 조건을 맡기면 AI가 "언니, 엄마"를 섞어 부른다
+    const title = familyTitle(Object.values(talks).flat().filter((m) => m.role === 'user').map((m) => m.text))
+    const about = [['호칭과 말투', `가족을 부를 때는 늘 "${title}"라고만 불러. ${d.talk}`], ['좋아한 간식', d.snack], ['버릇', d.habit], ['별명', d.nick], ['가족이 남긴 말', d.word]]
       .filter(([, v]) => v && v !== '적어주기').map((p) => p.join(': ')).join(' / ').slice(0, 400)
     const reply = await chat(id, about, log.slice(-11))
     log.push({ role: 'dog', text: reply })
@@ -414,7 +419,7 @@ onBeforeUnmount(() => {
           <ol class="cal">
             <li v-for="w in '일월화수목금토'" :key="w" class="wd" aria-hidden="true">{{ w }}</li>
             <li v-for="(c, i) in cells" :key="i">
-              <button v-if="c" :disabled="!c.photos.length" :aria-pressed="dayPick === c.date" :aria-label="`${month.m}월 ${c.d}일, 사진 ${c.photos.length}장`" @click="dayPick = c.date">
+              <button v-if="c" :disabled="!c.photos.length" :aria-pressed="dayPick === c.date" :aria-label="`${month.m}월 ${c.d}일, 사진 ${c.photos.length}장`" @click="dayPick = c.date; reveal()">
                 {{ c.d }}
                 <template v-if="c.photos.length">
                   <img v-if="c.photos[0].src" :src="c.photos[0].src" alt="" loading="lazy" />
@@ -424,36 +429,41 @@ onBeforeUnmount(() => {
               </button>
             </li>
           </ol>
-          <h2 v-if="shown.length">{{ +dayPick.slice(5, 7) }}월 {{ +dayPick.slice(8) }}일 <small>{{ shown.length }}장</small></h2>
+          <h2 v-if="shown.length" ref="listHead">{{ +dayPick.slice(5, 7) }}월 {{ +dayPick.slice(8) }}일 <small>{{ shown.length }}장</small></h2>
         </template>
 
         <template v-if="photoView === 'folder'">
-          <ul v-if="!folderPick" class="shelf">
+          <ul v-if="!folderPick" class="albums">
             <li v-for="(list, name) in folders" :key="name">
-              <button :aria-label="name + ' 폴더 열기, ' + list.length + '장'" @click="folderPick = name">
-                <span class="stack">
-                  <template v-for="p in list.slice(0, 3)" :key="p.src + p.date">
+              <button :aria-label="name + ' 폴더 열기, ' + list.length + '장'" @click="folderPick = name; reveal()">
+                <span class="pile">
+                  <small>{{ list.length }}장</small>
+                  <!-- 첫 사진이 맨 위에 오게 거꾸로 쌓는다 -->
+                  <span v-for="p in list.slice(0, 3).reverse()" :key="p.src + p.date" class="st">
                     <img v-if="p.src" :src="p.src" alt="" loading="lazy" />
                     <span v-else class="blank"></span>
-                  </template>
+                  </span>
                 </span>
-                <strong>{{ name }}</strong><small>{{ list.length }}장</small>
+                <strong>{{ name }}</strong>
+                <span class="when">{{ seasonSpan(list, SEASON_KO) }}</span>
               </button>
             </li>
           </ul>
-          <template v-else>
-            <h2>{{ folderPick }} <small>{{ shown.length }}장</small></h2>
-            <button class="btn quiet" @click="folderPick = null">폴더 목록 보기</button>
-          </template>
+          <div v-else ref="listHead" class="folder-head">
+            <button aria-label="폴더 목록으로" @click="folderPick = null"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+            <h2>{{ folderPick }}</h2>
+            <span>{{ shown.length }}장</span>
+            <p>{{ seasonSpan(shown, SEASON_KO) }}</p>
+          </div>
         </template>
 
-        <ul class="album">
+        <ul class="album" :class="{ stamps: photoView === 'folder' }">
           <li v-for="(p, i) in shown" :key="i">
             <button v-if="p.src" :aria-label="(p.caption || '사진') + ' 크게 보기'" @click="openPhoto(p)">
               <img :src="p.src" :alt="p.caption || ''" loading="lazy" />
             </button>
             <div v-else class="blank"></div>
-            <time v-if="photoView !== 'date' && p.date" :datetime="p.date">{{ dotted(p.date) }}</time>
+            <time v-if="photoView === 'all' && p.date" :datetime="p.date">{{ dotted(p.date) }}</time>
           </li>
         </ul>
         <p v-if="!PHOTOS.length" class="hint">지금 보이는 건 강아지별에서 찍어 둔 예시 사진이에요. 세희가 고른 사진을 넣으면 바뀌어요.</p>

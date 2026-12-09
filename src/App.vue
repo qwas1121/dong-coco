@@ -85,8 +85,9 @@ function onPaw() {
 }
 
 // 사진: 전체 / 날짜별(달력) / 폴더별
-// 아직 사진이 없으면 모양을 볼 수 있게 빈 칸 몇 개를 보여준다
-const SAMPLE = [2, 2, 5, 9, 9, 9, 14, 20, 27].map((d, i) => ({ src: '', date: day.slice(0, 8) + String(d).padStart(2, '0'), folder: ['산책', '집', '여행'][i % 3] }))
+// 아직 사진이 없으면 강아지별에서 찍어 둔 예시 사진(public/photos/sample-*.webp)을 보여준다
+const SAMPLE = [[2, '강아지별', '우리 별'], [2, '강아지별', '눈 온 밤'], [5, '산책', '벚나무 아래'], [9, '산책', '동이'], [9, '산책', '코코'], [9, '생일', '생일 축하해'], [14, '산책', '나란히 하늘 보기'], [20, '집', '집 앞에서'], [27, '집', '첫눈']]
+  .map(([d, folder, caption], i) => ({ src: `photos/sample-${i + 1}.webp`, date: day.slice(0, 8) + String(d).padStart(2, '0'), folder, caption }))
 const photos = [...(PHOTOS.length ? PHOTOS : SAMPLE)].sort((a, b) => (a.date || '').localeCompare(b.date || ''))
 const group = (key) => photos.reduce((g, p) => (p[key] && (g[p[key]] ||= []).push(p), g), {})
 const byDay = group('date'), folders = group('folder')
@@ -110,7 +111,19 @@ const cells = computed(() => {
   })]
 })
 const shown = computed(() => photoView.value === 'all' ? photos : photoView.value === 'date' ? byDay[dayPick.value] || [] : folders[folderPick.value] || [])
-const openPhoto = (p) => p.src && (modal.value = { type: 'photo', ...p })
+// 크게 보기: 지금 보이는 목록 안에서 앞뒤로 넘긴다
+const openPhoto = (p) => p.src && (modal.value = { type: 'photo', i: shown.value.indexOf(p) })
+const pic = computed(() => (modal.value?.type === 'photo' ? shown.value[modal.value.i] : null))
+function step(n) {
+  const m = modal.value
+  if (m?.type === 'photo' && shown.value[m.i + n]?.src) m.i += n
+}
+let swipeX = 0
+const swipe = (e) => {
+  if (e.type === 'pointerdown') swipeX = e.clientX
+  else if (Math.abs(e.clientX - swipeX) > 48) step(e.clientX < swipeX ? 1 : -1)
+}
+const dotted = (date) => (date || '').replaceAll('-', '.')
 
 // 창고
 function openStorage() {
@@ -319,7 +332,7 @@ onBeforeUnmount(() => {
   </div>
 
   <!-- 나머지 페이지 -->
-  <div v-if="page !== 'star'" class="page">
+  <div v-if="page !== 'star'" class="page" :class="page">
     <header class="bar">
       <a class="home" href="#star">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="6.5" fill="currentColor" /><ellipse cx="12" cy="12" rx="11" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
@@ -364,11 +377,31 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else-if="page === 'photos'">
-        <h1>함께한 시간</h1>
-        <p class="lead">처음 만난 날부터 마지막까지. 사진을 누르면 크게 볼 수 있어.</p>
+        <div class="cover">
+          <svg class="sprite" aria-hidden="true"><symbol id="cloud" viewBox="20 0 122 62"><circle cx="48" cy="38" r="20" /><circle cx="82" cy="28" r="27" /><circle cx="114" cy="38" r="19" /><rect x="24" y="38" width="114" height="22" rx="11" /></symbol></svg>
+          <svg v-for="n in 5" :key="n" class="cloud" :class="'c' + n" aria-hidden="true"><use href="#cloud" /></svg>
+          <div class="cover-head">
+            <h1>함께한 시간</h1>
+            <p class="lead">처음 만난 날부터 마지막까지.</p>
+          </div>
+          <ul class="pair">
+            <li v-for="(d, id) in DOGS" :key="id">
+              <button :aria-label="d.name + ' 소개 보기'" @click="modal = { type: 'profile', id, ...d }">
+                <img v-if="d.photo" :src="d.photo" alt="" />
+                <span v-else class="initial" aria-hidden="true">{{ d.name[0] }}</span>
+                <strong>{{ d.name }}</strong>
+                <small>{{ d.days }}</small>
+              </button>
+            </li>
+          </ul>
+          <div class="grass" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>
 
-        <div class="seg" role="tablist" aria-label="사진 보는 방법">
-          <button v-for="(label, v) in { all: '전체', date: '날짜별', folder: '폴더별' }" :key="v" role="tab" :aria-selected="photoView === v" @click="photoView = v; folderPick = null">{{ label }}</button>
+        <div class="tools">
+          <div class="seg" role="tablist" aria-label="사진 보는 방법">
+            <button v-for="(label, v) in { all: '전체', date: '날짜별', folder: '폴더별' }" :key="v" role="tab" :aria-selected="photoView === v" @click="photoView = v; folderPick = null">{{ label }}</button>
+          </div>
+          <span>사진 {{ photos.length }}장</span>
         </div>
 
         <template v-if="photoView === 'date'">
@@ -420,9 +453,10 @@ onBeforeUnmount(() => {
               <img :src="p.src" :alt="p.caption || ''" loading="lazy" />
             </button>
             <div v-else class="blank"></div>
+            <time v-if="photoView !== 'date' && p.date" :datetime="p.date">{{ dotted(p.date) }}</time>
           </li>
         </ul>
-        <p v-if="!PHOTOS.length" class="hint">지금 보이는 칸은 자리 표시예요. 세희가 고른 사진을 넣으면 채워져요.</p>
+        <p v-if="!PHOTOS.length" class="hint">지금 보이는 건 강아지별에서 찍어 둔 예시 사진이에요. 세희가 고른 사진을 넣으면 바뀌어요.</p>
       </template>
 
       <template v-else-if="page === 'cinema'">
@@ -471,7 +505,7 @@ onBeforeUnmount(() => {
     <footer class="bye">거기서도 둘이 사이좋게</footer>
   </div>
 
-  <dialog ref="dialog" :class="modal?.type" @close="modal = null" @click="$event.target === dialog && dialog.close()">
+  <dialog ref="dialog" :class="modal?.type" @close="modal = null" @click="$event.target === dialog && dialog.close()" @keydown.left="step(-1)" @keydown.right="step(1)">
     <div v-if="modal?.type === 'profile'" class="sheet">
       <img v-if="modal.photo" class="face" :src="modal.photo" :alt="modal.name + ' 얼굴'" />
       <div v-else class="face" aria-hidden="true">{{ modal.name[0] }}</div>
@@ -483,7 +517,7 @@ onBeforeUnmount(() => {
         <dt>별명</dt><dd>{{ modal.nick }}</dd>
       </dl>
       <p class="pen word">{{ modal.word }}</p>
-      <a href="#photos" @click="dialog.close()">사진 보러 가기</a>
+      <a v-if="page !== 'photos'" href="#photos" @click="dialog.close()">사진 보러 가기</a>
     </div>
     <div v-else-if="modal?.type === 'reward'" class="sheet">
       <template v-if="modal.isMemory">
@@ -500,9 +534,14 @@ onBeforeUnmount(() => {
       <p class="pen word">{{ modal.text }}</p>
       <small>{{ modal.name }}, {{ dateKo(modal.created_at) }}</small>
     </div>
-    <figure v-else-if="modal?.type === 'photo'" class="photo">
-      <img :src="modal.src" :alt="modal.caption || ''" />
-      <figcaption v-if="modal.caption">{{ modal.caption }}</figcaption>
+    <figure v-else-if="pic" class="photo" @pointerdown="swipe" @pointerup="swipe">
+      <img :src="pic.src" :alt="pic.caption || ''" />
+      <figcaption>
+        <span v-if="pic.caption">{{ pic.caption }}</span>
+        <time v-if="pic.date" :datetime="pic.date">{{ dotted(pic.date) }}</time>
+      </figcaption>
+      <button class="nav prev" aria-label="이전 사진" :disabled="!shown[modal.i - 1]?.src" @click="step(-1)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+      <button class="nav next" aria-label="다음 사진" :disabled="!shown[modal.i + 1]?.src" @click="step(1)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
     </figure>
     <div v-else-if="modal?.type === 'storage'" class="chest">
       <div class="chest-tabs" role="tablist" aria-label="창고">

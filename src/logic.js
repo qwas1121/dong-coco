@@ -1,12 +1,19 @@
 // 화면 없이 계산만 하는 부분 (logic.test.js 로 확인)
 
-export const today = (d = new Date()) => d.toLocaleDateString('sv') // 내 시간대 기준 YYYY-MM-DD
+// 날짜·계절·시간은 어디서 보든 서울 기준
+const seoul = (opt, d = new Date()) => +new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', ...opt }).format(d)
+export const today = (d = new Date()) => d.toLocaleDateString('sv', { timeZone: 'Asia/Seoul' }) // YYYY-MM-DD
 
-export const autoSeason = (m = new Date().getMonth() + 1) =>
+export const autoSeason = (m = seoul({ month: 'numeric' })) =>
   m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter'
 
-export const autoTime = (h = new Date().getHours()) =>
+export const seoulHour = () => seoul({ hour: 'numeric', hourCycle: 'h23' })
+export const autoTime = (h = seoulHour()) =>
   h >= 5 && h < 7 ? 'dawn' : h >= 7 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night'
+
+// Open-Meteo 날씨 코드 → 'rain' | 'snow' | '' (맑음·흐림·안개는 아무것도 안 내린다)
+export const weatherOf = (code) =>
+  (code >= 71 && code <= 77) || code === 85 || code === 86 ? 'snow' : (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95 ? 'rain' : ''
 
 // 0~1 난수, 같은 글자면 항상 같은 값
 export function hash01(s, salt = 0) {
@@ -15,25 +22,6 @@ export function hash01(s, salt = 0) {
   h = Math.imul(h ^ (h >>> 15), 2246822507)
   return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32
 }
-
-// 날짜마다 바뀌는 반짝이 3자리. theta = 별 꼭대기에서 떨어진 각도, phi = 둘레 방향
-export function dailySpots(date) {
-  return [0, 1, 2].map((i) => ({
-    i,
-    theta: 0.2 + hash01(date, i * 2 + 1) * 0.55,
-    phi: ((i + hash01(date, i * 2 + 2) * 0.8) / 3) * Math.PI * 2, // 셋이 겹치지 않게 3등분
-  }))
-}
-
-// 75%: 아직 못 찾은 추억 하나, 아니면 물건
-export function pickReward(memories, foundIds, items, rnd = Math.random) {
-  const left = memories.filter((m) => !foundIds.includes(m.id))
-  if (left.length && rnd() < 0.75) return { type: 'memory', ...left[Math.floor(rnd() * left.length)] }
-  return { type: 'item', ...items[Math.floor(rnd() * items.length)] }
-}
-
-// 받침에 따라 을/를
-export const eul = (w) => w + ((w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '을' : '를')
 
 // 말을 건넨 상대: 한 아이 이름만 부르면 그 아이만, 아니면 둘 다
 export function whoIsCalled(text) {
@@ -50,3 +38,12 @@ export function seasonSpan(photos, names) {
 
 // 가족을 부르는 말: 대화에서 스스로 "엄마"라고 했으면 엄마, 아니면 언니 (동이엄마는 빼고 본다)
 export const familyTitle = (texts) => (texts.some((t) => t.replaceAll('동이엄마', '').includes('엄마')) ? '엄마' : '언니')
+
+// 아이를 누르면 할 말 후보: 밤엔 얼른 집에 가자고 하고, 아니면 그 아이 말 + 계절 + 시간대 + 날씨(두 배로 자주)
+export function linePool(L, id, { season, weather = '', hour = seoulHour() }) {
+  const time = autoTime(hour)
+  if (time === 'night') return [...L.night[id], ...L.night[id], ...L.night.both]
+  const when = time === 'day' ? (hour < 11 ? L.morning : L.afternoon) : L[time]
+  const sky = L[weather]?.[id] || []
+  return [...L[id], ...L[season], ...when, ...sky, ...sky]
+}

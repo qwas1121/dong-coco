@@ -3,21 +3,22 @@ import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } 
 import { createPlanet } from './planet.js'
 import { store } from './store.js'
 import { list, add, chat, shared } from './db.js'
-import { today, autoSeason, autoTime, dailySpots, pickReward, eul, whoIsCalled, familyTitle, seasonSpan } from './logic.js'
-import { DOGS, MEMORIES, ITEMS, PHOTOS, VIDEOS, LINES } from './config.js'
+import { today, autoSeason, autoTime, whoIsCalled, familyTitle, seasonSpan, weatherOf, linePool } from './logic.js'
+import { musicBox } from './musicbox.js'
+import { DOGS, MEMORIES, PHOTOS, VIDEOS, LINES } from './config.js'
 
 const SEASON_KO = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' }
 const TIME_KO = { dawn: '새벽', day: '낮', dusk: '노을', night: '밤' }
 const PAGES = { star: '강아지별', book: '도감', photos: '사진', cinema: '상영관', letters: '편지' }
 const day = today()
 const mmdd = day.slice(5)
-const isSehee = new URLSearchParams(location.search).has('sehee') // 추억 상자 채우기 칸은 ?sehee 주소에서만 보인다
 
 // 페이지 이동: 주소 뒤 #이름 으로 구분 (첫 화면 = 강아지별)
 const hash = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : 'star')
 const page = ref(hash())
 const onHash = () => {
   page.value = hash()
+  menuOpen.value = false
   scrollTo(0, 0)
 }
 
@@ -28,34 +29,42 @@ const mode = ref(
   Object.values(DOGS).some((d) => d.birthday === mmdd) ? 'birthday'
     : Object.values(DOGS).some((d) => d.memorial === mmdd) ? 'memorial' : '',
 )
-const deco = ref(false)
+const weather = ref('') // 서울의 지금 날씨: rain | snow | ''
+// 서울 시계와 날씨를 따라간다. 시간은 5분마다, 날씨는 30분마다 다시 본다
+async function readWeather() {
+  try {
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=37.57&longitude=126.98&current=weather_code')
+    weather.value = weatherOf((await r.json()).current.weather_code)
+  } catch {} // 날씨를 못 받으면 아무것도 안 내리는 채로 둔다
+}
+const clockTimer = setInterval(() => { season.value = autoSeason(); time.value = autoTime() }, 3e5)
+const weatherTimer = setInterval(readWeather, 18e5)
 const toast = ref('')
-const modal = ref(null) // { type: 'profile' | 'reward' | 'letter' | 'storage', ... }
-const picked = ref(null) // 창고에서 고른 물건
-const chestTab = ref('items') // 창고 탭: items | memories
+const zoomed = ref(false) // 강아지를 확대해 보는 중이면 제목을 비켜 준다
+const menuOpen = ref(false) // 폰에서 햄버거로 여는 메뉴
+const modal = ref(null) // { type: 'profile' | 'letter' | 'photo' | 'storage' | 'memory', ... }
+const onStar = ref(null) // 지금 별 위에 펼쳐 둔 추억
 const entries = ref([])
 const loadError = ref('')
 const form = reactive({ name: store.name, text: '', sending: false, sent: false, error: '' })
-const memoryText = ref('')
 const ghost = reactive({ show: false, x: 0, y: 0, icon: '' })
 let planet, toastTimer, firstToday = !store.visits.includes(day), samples = []
 
 if (firstToday) store.visits.push(day)
-store.dug = { [day]: store.dug[day] || [] } // 지난 날짜 기록은 버린다
 
 const of = (kind) => entries.value.filter((e) => e.kind === kind)
 const letters = computed(() => of('letter').reverse())
 const lanternCount = computed(() => of('lantern').length)
-const memories = computed(() => [
-  ...MEMORIES.map((text, i) => ({ id: 'c' + i, text })),
-  ...of('memory').map((e) => ({ id: e.id, text: e.text })),
-])
-const foundMemories = computed(() => memories.value.filter((m) => store.found.includes(m.id)))
 const visitors = computed(() => [
   ...new Set(entries.value.filter((e) => today(new Date(e.created_at)) === day && e.kind !== 'memory').map((e) => e.name)),
 ])
-const status = computed(() => `지금 강아지별은 ${SEASON_KO[season.value]} ${TIME_KO[time.value]}`)
-const itemCount = computed(() => ITEMS.filter((it) => store.items[it.name]).length)
+// 기일: 오늘이 기일인 아이가 먼저 마중 나온다 (미리 보기로 켰으면 둘 다 함께)
+const leadId = Object.keys(DOGS).find((id) => DOGS[id].memorial === mmdd) || null
+const togetherDays = (d, short) => `${d.name}와${short ? '' : ' 함께한 날'} ${(Math.round((Date.parse(d.gone) - Date.parse(d.since)) / 864e5) + 1).toLocaleString()}일${d.sinceMore ? ' 넘게' : ''}`
+const status = computed(() => mode.value === 'memorial'
+  ? (leadId ? [DOGS[leadId]] : Object.values(DOGS)).filter((d) => d.gone && d.since).map((d, _, all) => togetherDays(d, all.length > 1)).join(', ')
+  : `지금 강아지별은 ${{ rain: '비 오는 ', snow: '눈 오는 ' }[weather.value] || ''}${SEASON_KO[season.value]} ${TIME_KO[time.value]}`)
+const offeringCount = computed(() => of('visit').filter((e) => e.text === '꽃').length)
 
 function notify(text) {
   toast.value = text
@@ -66,19 +75,15 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)]
 function pickLine(id) {
   if (firstToday) return (firstToday = false), pick(LINES.hello)
   if (mode.value && Math.random() < 0.5) return pick(LINES[mode.value])
-  const h = new Date().getHours()
-  return pick([...LINES[id], ...LINES[id], ...LINES[season.value], ...(h < 11 ? LINES.morning : []), ...(time.value === 'night' ? LINES.night : [])])
+  return pick(linePool(LINES, id, { season: season.value, weather: weather.value }))
 }
-const sparkles = () => planet.setSparkles(dailySpots(day).filter((s) => !store.dug[day].includes(s.i)))
-
-function onDig(i) {
-  store.dug[day].push(i)
-  sparkles()
-  const r = pickReward(memories.value, store.found, ITEMS)
-  if (r.type === 'memory') store.found.push(r.id)
-  else store.items[r.name] = (store.items[r.name] || 0) + 1
-  modal.value = { ...r, type: 'reward', isMemory: r.type === 'memory' }
+const openChest = () => (modal.value = { type: 'storage' }) // 추억 버튼, 별 위 추억 상자
+function showOnStar(m) {
+  onStar.value = m
+  planet.showMemory(m?.scene, m?.line)
+  if (m) dialog.value.close()
 }
+const openMemory = (m) => (modal.value = { type: 'memory', ...m })
 function onPaw() {
   store.star = true
   notify('동이·코코 별자리를 찾았어!')
@@ -113,11 +118,13 @@ const cells = computed(() => {
 const shown = computed(() => photoView.value === 'all' ? photos : photoView.value === 'date' ? byDay[dayPick.value] || [] : folders[folderPick.value] || [])
 // 크게 보기: 지금 보이는 목록 안에서 앞뒤로 넘긴다
 const openPhoto = (p) => p.src && (modal.value = { type: 'photo', i: shown.value.indexOf(p) })
-const pic = computed(() => (modal.value?.type === 'photo' ? shown.value[modal.value.i] : null))
+const album = computed(() => modal.value?.list || shown.value) // 추억 사진을 열었으면 그 추억 안에서만 넘긴다
+const pic = computed(() => (modal.value?.type === 'photo' ? album.value[modal.value.i] : null))
 function step(n) {
   const m = modal.value
-  if (m?.type === 'photo' && shown.value[m.i + n]?.src) m.i += n
+  if (m?.type === 'photo' && album.value[m.i + n]?.src) m.i += n
 }
+const openMemoryPhoto = (m, i) => (modal.value = { type: 'photo', i, list: m.photos.map((src) => ({ src, caption: m.title, date: m.date })) })
 let swipeX = 0
 const swipe = (e) => {
   if (e.type === 'pointerdown') swipeX = e.clientX
@@ -128,26 +135,11 @@ const dotted = (date) => (date || '').replaceAll('-', '.')
 const listHead = ref(null)
 const reveal = () => nextTick(() => listHead.value?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
 
-// 창고
-function openStorage() {
-  picked.value = ITEMS.find((it) => store.items[it.name]) || null // 가진 것 중 첫 번째를 골라 둔다
-  chestTab.value = 'items'
-  modal.value = { type: 'storage' }
-}
-function toggleWorn(key) {
-  store.worn = store.worn.includes(key) ? store.worn.filter((k) => k !== key) : [...store.worn, key]
-  planet.setWorn(store.worn)
-}
-
 // 꾸미기
-const next = (r, map) => {
-  const k = Object.keys(map)
-  r.value = k[(k.indexOf(r.value) + 1) % k.length]
-}
-const nextSeason = () => next(season, SEASON_KO)
-const nextTime = () => next(time, TIME_KO)
 const toggleMode = (m) => (mode.value = mode.value === m ? '' : m)
-watch([season, time, mode], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value }))
+watch([season, time, mode, weather], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value }))
+watch(offeringCount, (n) => planet?.setOfferings(n))
+watch(mode, (m) => m !== 'memorial' && (together.value = false))
 watch(letters, (l) => planet?.setLetters([...l].reverse()))
 watch(lanternCount, (n) => planet?.setLanterns(n))
 
@@ -169,6 +161,7 @@ function release(e, kind) {
   ghost.show = false
   if (kind === 'snack') {
     if (!planet.dropSnack(e.clientX, e.clientY)) notify('간식을 꾹 눌러서 별 위에 놓아줘!')
+    else if (mode.value === 'memorial') favoriteSnack()
     return
   }
   const [x0, y0, t0] = samples[0]
@@ -178,7 +171,28 @@ function release(e, kind) {
   else planet.throwBall(vx, vy)
 }
 // 키보드(Enter)로 눌렀을 때는 앞쪽에 놓고, 적당히 던진다
-const keySnack = (e) => e.detail === 0 && planet.dropSnack()
+const keySnack = (e) => e.detail === 0 && planet.dropSnack() && mode.value === 'memorial' && favoriteSnack()
+
+// 기일에 함께 하기
+const together = ref(false)
+const box = musicBox()
+const playing = ref(false)
+function favoriteSnack() {
+  const id = leadId || pick(Object.keys(DOGS)), d = DOGS[id]
+  notify(`${d.name}가 좋아하던 ${pick(d.snack.split(',').map((x) => x.trim()))}!`)
+}
+async function placeFlower() {
+  try {
+    await save('visit', store.name || '가족', '꽃')
+    notify('강아지집 앞에 꽃 한 송이를 놓았어')
+  } catch {
+    notify('꽃을 놓지 못했어. 잠시 뒤에 다시 해줘')
+  }
+}
+function tellMemory() {
+  const m = pick(MEMORIES)
+  if (m) planet.say(m.dog, `${m.title}, 기억나?`)
+}
 const keyBall = (e) => e.detail === 0 && planet.throwBall(0, -1.2)
 
 // 함께 보는 데이터
@@ -206,17 +220,6 @@ async function lightLantern() {
     notify('등불 하나가 하늘로 올라갔어')
   } catch {
     notify('등불을 띄우지 못했어. 잠시 뒤에 다시 해줘')
-  }
-}
-async function addMemory() {
-  const text = memoryText.value.trim()
-  if (!text) return
-  try {
-    await save('memory', '세희', text)
-    memoryText.value = ''
-    notify('추억 상자에 넣었어')
-  } catch {
-    notify('저장하지 못했어. 잠시 뒤에 다시 해줘')
   }
 }
 // 대화: 별 위에서 말을 건네면 말풍선으로 대답한다. 기록은 남기지 않는다
@@ -261,13 +264,14 @@ watch(modal, (m) => (!m ? dialog.value.close() : dialog.value.open || dialog.val
 onMounted(async () => {
   addEventListener('hashchange', onHash)
   planet = createPlanet(canvas.value, overlay.value, {
-    onToast: notify, pickLine, onDig, onPaw, onChest: openStorage,
+    onToast: notify, pickLine, onPaw, onChest: openChest,
+    onMemory: () => onStar.value && openMemory(onStar.value),
     onGoto: (id) => (location.hash = id),
+    onZoom: (z) => (zoomed.value = z),
     onFlower: (entry) => (modal.value = { type: 'letter', ...entry }),
   })
-  planet.setLook({ season: season.value, time: time.value, mode: mode.value })
-  planet.setWorn(store.worn)
-  sparkles()
+  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value })
+  readWeather()
   try {
     entries.value = await list()
     // 이름을 아는 사람은 하루 한 번 '다녀간 사람'에 남긴다
@@ -278,23 +282,30 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   removeEventListener('hashchange', onHash)
+  clearInterval(clockTimer)
+  clearInterval(weatherTimer)
   planet?.dispose()
 })
 </script>
 
 <template>
   <!-- 첫 화면: 3D 강아지별만 화면 가득 -->
-  <div v-show="page === 'star'" class="hero" :data-time="time">
-    <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요"></canvas>
-    <div ref="overlay" class="overlay"></div>
+  <div v-show="page === 'star'" class="hero" :class="{ zoomed }" :data-time="time">
+    <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요" @pointerdown="menuOpen = false"></canvas>
 
     <header class="title">
       <p class="pen">저 하늘 어딘가</p>
       <h1>동이 &amp; 코코의 강아지별</h1>
-      <p class="status">{{ status }}<template v-if="store.visits.length > 1"> · {{ store.visits.length }}번째 방문</template></p>
+      <p class="status">{{ status }}<span v-if="mode !== 'memorial' && store.visits.length > 1" class="visits"> · {{ store.visits.length }}번째 방문</span></p>
     </header>
 
-    <nav class="menu" aria-label="다른 페이지">
+    <!-- 말풍선은 제목보다 위에 그린다 -->
+    <div ref="overlay" class="overlay"></div>
+
+    <button class="burger" :aria-expanded="menuOpen" aria-controls="star-menu" aria-label="메뉴" @click="menuOpen = !menuOpen">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path :d="menuOpen ? 'M6 6l12 12M18 6 6 18' : 'M4 7h16M4 12h16M4 17h16'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+    </button>
+    <nav id="star-menu" class="menu" :class="{ open: menuOpen }" aria-label="다른 페이지">
       <a href="#book"><span aria-hidden="true">📖</span>도감</a>
       <a href="#photos"><span aria-hidden="true">📷</span>사진</a>
       <a href="#cinema"><span aria-hidden="true">🎬</span>상영관</a>
@@ -302,6 +313,11 @@ onBeforeUnmount(() => {
     </nav>
 
     <p class="toast pen" role="status">{{ toast }}</p>
+    <div v-if="onStar" class="memory-chip">
+      <strong><span aria-hidden="true">{{ onStar.icon }}</span> {{ onStar.title }}</strong>
+      <button class="more" @click="openMemory(onStar)">자세히 보기</button>
+      <button class="x" aria-label="추억 장면 치우기" @click="showOnStar(null)">✕</button>
+    </div>
 
     <form v-if="talking" class="talkbar" @submit.prevent="sendTalk">
       <div class="say">
@@ -313,24 +329,24 @@ onBeforeUnmount(() => {
       <button type="button" class="btn quiet" @click="talking = false">대화 닫기</button>
     </form>
     <div v-else class="hud">
-      <template v-if="!deco">
+      <template v-if="together">
+        <button @click="placeFlower"><span class="ico txt">{{ offeringCount }}</span>꽃 놓기</button>
+        <button @click="tellMemory"><span class="ico" aria-hidden="true">📖</span>추억 듣기</button>
+        <button :aria-pressed="playing" @click="playing = box.toggle()"><span class="ico" aria-hidden="true">🎵</span>오르골</button>
+        <button @click="lightLantern"><span class="ico txt">{{ lanternCount }}</span>등불 띄우기</button>
+        <button @click="together = false"><span class="ico txt">✕</span>닫기</button>
+      </template>
+      <template v-else>
         <button class="hold" @pointerdown="grab($event, '🦴')" @pointermove="drag" @pointerup="release($event, 'snack')" @pointercancel="ghost.show = false" @click="keySnack">
-          <span class="ico" aria-hidden="true">🦴</span>끌어서 간식
+          <span class="ico" aria-hidden="true">🦴</span>{{ mode === 'memorial' ? '좋아하던 간식' : '끌어서 간식' }}
         </button>
-        <button class="hold" @pointerdown="grab($event, '🎾')" @pointermove="drag" @pointerup="release($event, 'ball')" @pointercancel="ghost.show = false" @click="keyBall">
+        <button v-if="mode === 'memorial'" @click="together = true"><span class="ico" aria-hidden="true">🌈</span>함께하기</button>
+        <button v-else class="hold" @pointerdown="grab($event, '🎾')" @pointermove="drag" @pointerup="release($event, 'ball')" @pointercancel="ghost.show = false" @click="keyBall">
           <span class="ico" aria-hidden="true">🎾</span>휙 던지기
         </button>
         <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
-        <button @click="openStorage"><span class="ico" aria-hidden="true">🧺</span>창고</button>
-        <button @click="deco = true"><span class="ico" aria-hidden="true">🎀</span>꾸미기</button>
-      </template>
-      <template v-else>
-        <button @click="nextSeason"><span class="ico txt">{{ SEASON_KO[season] }}</span>계절</button>
-        <button @click="nextTime"><span class="ico txt">{{ TIME_KO[time] }}</span>시간</button>
-        <button :aria-pressed="mode === 'birthday'" @click="toggleMode('birthday')"><span class="ico" aria-hidden="true">🎂</span>생일 모드</button>
+        <button @click="openChest"><span class="ico" aria-hidden="true">🧺</span>추억</button>
         <button :aria-pressed="mode === 'memorial'" @click="toggleMode('memorial')"><span class="ico" aria-hidden="true">🕯️</span>기일 모드</button>
-        <button v-if="mode === 'memorial'" @click="lightLantern"><span class="ico txt">{{ lanternCount }}</span>등불 띄우기</button>
-        <button @click="deco = false"><span class="ico txt">✕</span>닫기</button>
       </template>
     </div>
     <span v-if="ghost.show" class="ghost" :style="{ left: ghost.x + 'px', top: ghost.y + 'px' }">{{ ghost.icon }}</span>
@@ -351,7 +367,6 @@ onBeforeUnmount(() => {
     <main>
       <template v-if="page === 'book'">
         <h1>추억 도감</h1>
-        <p class="lead">별 위에 반짝이는 곳을 누르면 동이랑 코코가 땅을 파서 추억을 찾아줘. 하루에 세 군데씩 새로 반짝여.</p>
 
         <ul class="dogs">
           <li v-for="(d, id) in DOGS" :key="id">
@@ -363,22 +378,19 @@ onBeforeUnmount(() => {
           </li>
         </ul>
 
-        <h2>찾은 추억 <small>{{ foundMemories.length }} / {{ memories.length }}</small></h2>
-        <ul v-if="foundMemories.length" class="notes">
-          <li v-for="m in foundMemories" :key="m.id">{{ m.text }}</li>
+        <h2>추억</h2>
+        <ul class="memories">
+          <li v-for="m in MEMORIES" :key="m.title">
+            <h3>{{ m.title }}</h3>
+            <p class="when"><time v-if="m.date" :datetime="m.date">{{ dotted(m.date) }}</time> {{ m.place }}</p>
+            <p class="story">{{ m.text }}</p>
+            <ul v-if="m.photos.length" class="memory-photos">
+              <li v-for="(src, i) in m.photos" :key="src">
+                <button :aria-label="m.title + ' 사진 ' + (i + 1) + ' 크게 보기'" @click="openMemoryPhoto(m, i)"><img :src="src" alt="" loading="lazy" /></button>
+              </li>
+            </ul>
+          </li>
         </ul>
-        <p v-else class="none">아직 찾은 추억이 없어. 별 위 반짝이는 곳을 파보자.</p>
-
-        <h2>주운 물건 <small>{{ itemCount }} / {{ ITEMS.length }}</small></h2>
-        <p class="lead">주운 물건은 창고에 모여 있어. 꺼내서 입히거나 별에 놓을 수 있어.<template v-if="store.star"> 발바닥 별자리도 찾았어.</template></p>
-        <button class="btn" @click="openStorage">창고 열기</button>
-
-        <form v-if="isSehee" class="write" @submit.prevent="addMemory">
-          <label for="memory">추억 상자 채우기 (세희 전용)</label>
-          <input id="memory" v-model="memoryText" maxlength="120" placeholder="예) 빙글빙글 돌던 코코" />
-          <p class="hint">추억 한 줄을 적으면, 땅을 팔 때 하나씩 랜덤으로 나와.</p>
-          <button class="btn">추억 넣기</button>
-        </form>
       </template>
 
       <template v-else-if="page === 'photos'">
@@ -529,15 +541,31 @@ onBeforeUnmount(() => {
       <p class="pen word">{{ modal.word }}</p>
       <a v-if="page !== 'photos'" href="#photos" @click="dialog.close()">사진 보러 가기</a>
     </div>
-    <div v-else-if="modal?.type === 'reward'" class="sheet">
-      <template v-if="modal.isMemory">
-        <p class="eyebrow pen">추억을 찾았어!</p>
-        <p class="pen word">{{ modal.text }}</p>
-      </template>
-      <template v-else>
-        <p class="big" aria-hidden="true">{{ modal.icon }}</p>
-        <p class="pen word">{{ eul(modal.name) }} 주웠어!</p>
-      </template>
+    <div v-else-if="modal?.type === 'storage'" class="chest">
+      <div class="chest-tabs"><h2 class="tab">추억 상자</h2></div>
+      <button class="chest-close" aria-label="추억 상자 닫기" @click="dialog.close()">✕</button>
+      <div class="chest-body one">
+        <ul class="slots">
+          <li v-for="m in MEMORIES" :key="m.title">
+            <button class="slot" :aria-pressed="onStar?.title === m.title" @click="showOnStar(m)">
+              <span class="pic" aria-hidden="true">{{ m.icon }}</span>
+              <span class="name">{{ m.title }}</span>
+            </button>
+          </li>
+          <li v-for="i in Math.max(0, 8 - MEMORIES.length)" :key="'e' + i"><span class="slot empty"></span></li>
+        </ul>
+        <p class="chest-hint">누르면 별 위에 그날이 펼쳐져</p>
+      </div>
+    </div>
+    <div v-else-if="modal?.type === 'memory'" class="sheet memory-detail">
+      <h3>{{ modal.title }}</h3>
+      <p class="when"><time v-if="modal.date" :datetime="modal.date">{{ dotted(modal.date) }}</time> {{ modal.place }}</p>
+      <p class="story">{{ modal.text }}</p>
+      <ul v-if="modal.photos?.length" class="memory-photos">
+        <li v-for="(src, i) in modal.photos" :key="src">
+          <button :aria-label="modal.title + ' 사진 ' + (i + 1) + ' 크게 보기'" @click="openMemoryPhoto(modal, i)"><img :src="src" alt="" /></button>
+        </li>
+      </ul>
     </div>
     <div v-else-if="modal?.type === 'letter'" class="sheet">
       <p class="eyebrow pen">꽃에 담긴 편지</p>
@@ -550,49 +578,9 @@ onBeforeUnmount(() => {
         <span v-if="pic.caption">{{ pic.caption }}</span>
         <time v-if="pic.date" :datetime="pic.date">{{ dotted(pic.date) }}</time>
       </figcaption>
-      <button class="nav prev" aria-label="이전 사진" :disabled="!shown[modal.i - 1]?.src" @click="step(-1)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
-      <button class="nav next" aria-label="다음 사진" :disabled="!shown[modal.i + 1]?.src" @click="step(1)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+      <button class="nav prev" aria-label="이전 사진" :disabled="!album[modal.i - 1]?.src" @click="step(-1)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+      <button class="nav next" aria-label="다음 사진" :disabled="!album[modal.i + 1]?.src" @click="step(1)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
     </figure>
-    <div v-else-if="modal?.type === 'storage'" class="chest">
-      <div class="chest-tabs" role="tablist" aria-label="창고">
-        <button role="tab" :aria-selected="chestTab === 'items'" @click="chestTab = 'items'">물건</button>
-        <button role="tab" :aria-selected="chestTab === 'memories'" @click="chestTab = 'memories'">추억</button>
-      </div>
-      <button class="chest-close" aria-label="창고 닫기" @click="dialog.close()">✕</button>
-      <div v-if="chestTab === 'items'" class="chest-body">
-        <ul class="slots">
-          <li v-for="it in ITEMS" :key="it.key">
-            <button
-              class="slot" :disabled="!store.items[it.name]" :aria-pressed="picked?.key === it.key"
-              :aria-label="store.items[it.name] ? it.name : '아직 못 찾은 물건'" @click="picked = it"
-            >
-              <span class="pic" aria-hidden="true">{{ store.items[it.name] ? it.icon : '?' }}</span>
-              <span v-if="store.items[it.name]" class="count">x{{ store.items[it.name] }}</span>
-              <span v-if="store.worn.includes(it.key)" class="using" aria-label="사용 중">✓</span>
-            </button>
-          </li>
-          <li v-for="i in 9 - ITEMS.length" :key="i"><span class="slot empty"></span></li>
-        </ul>
-        <aside class="detail" aria-live="polite">
-          <template v-if="picked">
-            <span class="tile" aria-hidden="true">{{ picked.icon }}</span>
-            <strong>{{ picked.name }}</strong>
-            <small>{{ picked.use }}</small>
-            <button class="use" @click="toggleWorn(picked.key)">{{ store.worn.includes(picked.key) ? '도로 넣기' : '꺼내 쓰기' }}</button>
-          </template>
-          <template v-else>
-            <span class="tile none" aria-hidden="true">?</span>
-            <small>별 위 반짝이는 곳을 파면 물건이 나와</small>
-          </template>
-        </aside>
-      </div>
-      <div v-else class="chest-body one">
-        <ul v-if="foundMemories.length" class="board memories pen">
-          <li v-for="m in foundMemories" :key="m.id">{{ m.text }}</li>
-        </ul>
-        <p v-else class="board">아직 찾은 추억이 없어.<br />반짝이는 곳을 파보자.</p>
-      </div>
-    </div>
-    <button v-if="modal?.type !== 'storage'" class="done" @click="dialog.close()">{{ modal?.type === 'reward' ? (modal.isMemory ? '도감에 담기' : '창고에 넣기') : '닫기' }}</button>
+    <button v-if="modal?.type !== 'storage'" class="done" @click="dialog.close()">닫기</button>
   </dialog>
 </template>

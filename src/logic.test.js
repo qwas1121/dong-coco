@@ -1,26 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dailySpots, pickReward, eul, autoTime, autoSeason, whoIsCalled, familyTitle, seasonSpan } from './logic.js'
+import { autoTime, autoSeason, whoIsCalled, familyTitle, seasonSpan, weatherOf, today, linePool } from './logic.js'
+import { LINES } from './config.js'
 
-test('반짝이: 같은 날은 같은 자리, 다른 날은 다른 자리, 꼭대기 근처', () => {
-  const a = dailySpots('2026-12-08')
-  assert.deepEqual(a, dailySpots('2026-12-08'))
-  assert.notDeepEqual(a, dailySpots('2026-12-09'))
-  assert.equal(a.length, 3)
-  for (const s of a) assert.ok(s.theta >= 0.2 && s.theta <= 0.75)
-})
-
-test('보상: 못 찾은 추억만 나오고, 다 찾으면 물건', () => {
-  const mem = [{ id: 1, text: 'a' }, { id: 2, text: 'b' }]
-  const items = [{ name: '뼈다귀' }]
-  assert.equal(pickReward(mem, [1], items, () => 0).id, 2)
-  assert.equal(pickReward(mem, [1], items, () => 0.9).type, 'item')
-  assert.equal(pickReward(mem, [1, 2], items, () => 0).type, 'item')
-})
-
-test('을/를, 시간, 계절', () => {
-  assert.equal(eul('솔방울'), '솔방울을')
-  assert.equal(eul('뼈다귀'), '뼈다귀를')
+test('시간, 계절', () => {
   assert.deepEqual([5, 12, 18, 23].map(autoTime), ['dawn', 'day', 'dusk', 'night'])
   assert.deepEqual([4, 7, 10, 12].map(autoSeason), ['spring', 'summer', 'autumn', 'winter'])
 })
@@ -39,8 +22,22 @@ test('폴더 계절: 같은 철이면 하나, 다르면 처음과 끝, 날짜 �
   assert.equal(seasonSpan([{}], ko), '')
 })
 
+test('날씨 코드, 서울 날짜', () => {
+  assert.deepEqual([0, 3, 45, 61, 81, 95, 71, 86].map(weatherOf), ['', '', '', 'rain', 'rain', 'rain', 'snow', 'snow'])
+  assert.equal(today(new Date('2026-12-09T16:00:00Z')), '2026-12-10') // 서울은 이미 다음 날 새벽 1시
+})
+
 test('가족 호칭: 스스로 엄마라고 하면 엄마, 아니면 언니', () => {
   assert.equal(familyTitle(['동이야 뭐해?']), '언니')
   assert.equal(familyTitle(['코코야 동이엄마는 어디 있어?']), '언니')
   assert.equal(familyTitle(['얘들아', '엄마 왔어']), '엄마')
+})
+
+test('할 말: 밤엔 집에 가자, 눈 오면 동이는 좋아하고 코코는 싫어한다', () => {
+  const night = linePool(LINES, 'coco', { season: 'winter', weather: 'snow', hour: 23 })
+  assert.ok(night.every((l) => [...LINES.night.coco, ...LINES.night.both].includes(l)))
+  assert.ok(linePool(LINES, 'dongi', { season: 'winter', weather: 'snow', hour: 14 }).includes(LINES.snow.dongi[0]))
+  const coco = linePool(LINES, 'coco', { season: 'winter', weather: 'snow', hour: 9 })
+  assert.ok(coco.includes(LINES.snow.coco[0]) && coco.includes(LINES.morning[0]) && !coco.includes(LINES.snow.dongi[0]))
+  assert.ok(!linePool(LINES, 'dongi', { season: 'summer', hour: 14 }).includes(LINES.winter[0]))
 })

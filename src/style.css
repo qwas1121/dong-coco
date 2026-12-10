@@ -46,7 +46,29 @@ button { cursor: pointer; }
 }
 .menu a:hover { background: var(--pink); }
 .menu span { font-size: 0.95rem; }
-@media (max-width: 480px) { .menu span { display: none; } } /* 메뉴 다섯 개가 폰 너비에 들어가도록 */
+.burger { display: none; }
+/* 폰: 위 메뉴는 오른쪽 위 햄버거로 접고, 제목을 그만큼 올린다 */
+@media (max-width: 480px) {
+  .burger {
+    position: absolute; top: max(10px, env(safe-area-inset-top)); right: 12px; display: grid; place-items: center; width: 44px; height: 44px;
+    border: 0; border-radius: 50%; background: rgb(251 247 242 / 0.9); color: var(--ink); box-shadow: var(--lift); transition: transform 0.14s var(--ease);
+  }
+  .burger:active { transform: scale(0.97); }
+  .menu { display: none; top: calc(max(10px, env(safe-area-inset-top)) + 52px); right: 12px; left: auto; translate: none; flex-direction: column; min-width: 148px; padding: 6px; border-radius: 18px; }
+  .menu.open { display: flex; animation: drop 0.18s var(--ease); }
+  .menu a { padding: 11px 14px; font-size: 0.9375rem; }
+  .hero .title { inset: max(14px, env(safe-area-inset-top)) 64px auto; }
+}
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+/* 확대해 강아지를 볼 때는 제목이 가리지 않게 흐리게 비켜 준다 */
+.title { transition: opacity 0.3s var(--ease), translate 0.3s var(--ease); }
+.zoomed .title { opacity: 0; translate: 0 -12px; }
+/* PC 위 메뉴도 확대 중엔 옅게 비켜 두고, 마우스를 올리거나 키보드로 오면 다시 또렷하게 */
+@media (min-width: 481px) {
+  .menu { transition: opacity 0.3s var(--ease), translate 0.3s var(--ease); }
+  .zoomed .menu:not(:hover, :focus-within) { opacity: 0.2; translate: -50% -8px; }
+}
+@media (prefers-reduced-motion: reduce) { .title, .menu, .menu.open { transition: none; animation: none; } }
 
 .title { position: absolute; inset: 78px 16px auto; text-align: center; pointer-events: none; text-shadow: 0 1px 12px var(--shade); }
 .title .pen { font-size: 1.6rem; opacity: 0.92; }
@@ -68,6 +90,17 @@ button { cursor: pointer; }
   box-shadow: var(--lift);
 }
 .toast:empty { display: none; }
+.hero:has(.memory-chip) .toast { bottom: calc(184px + env(safe-area-inset-bottom)); }
+/* 별 위에 펼친 추억: 이름, 자세히 보기, 치우기 */
+.memory-chip {
+  position: absolute; left: 50%; bottom: calc(106px + env(safe-area-inset-bottom)); translate: -50%; display: grid; justify-items: center; gap: 5px;
+  width: max-content; max-width: 94vw; padding: 8px 34px 9px; border-radius: 18px; background: var(--cream); box-shadow: var(--lift);
+}
+.memory-chip strong { font: 400 0.875rem var(--title); white-space: nowrap; }
+.memory-chip button { min-height: 28px; border: 0; border-radius: 99px; transition: transform 0.12s ease-out; }
+.memory-chip button:active { transform: scale(0.97); }
+.memory-chip .more { padding: 0 14px; background: var(--ink); color: var(--cream); font-size: 0.8125rem; }
+.memory-chip .x { position: absolute; top: 2px; right: 2px; width: 32px; min-height: 32px; background: none; color: var(--soft); }
 
 /* 아래 놀이 버튼: 동그란 아이콘 + 이름 */
 .hud {
@@ -138,11 +171,17 @@ main h2 small { font: 400 0.875rem 'Noto Sans KR', sans-serif; color: var(--soft
 .dogs strong { display: block; font: 400 1.25rem/1.3 var(--title); }
 .dogs small { color: var(--soft); font-size: 0.875rem; }
 .dog-face { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: var(--pink); font: 400 1.25rem var(--title); }
-.notes { margin-top: 8px; }
-.notes li {
-  padding: 16px 0 14px 32px; box-shadow: inset 0 -1px 0 var(--line); font: 1.5rem/1.35 var(--pen); overflow-wrap: anywhere;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23f3c3d0'%3E%3Ccircle cx='5.5' cy='10.5' r='2.3'/%3E%3Ccircle cx='9.7' cy='6' r='2.5'/%3E%3Ccircle cx='14.6' cy='6' r='2.5'/%3E%3Ccircle cx='18.7' cy='10.5' r='2.3'/%3E%3Cpath d='M12.1 11.2c3.3 0 5.7 3.1 5.7 5.6 0 1.8-1.4 2.9-3.1 2.9-1 0-1.7-.5-2.6-.5s-1.6.5-2.6.5c-1.7 0-3.1-1.1-3.1-2.9 0-2.5 2.4-5.6 5.7-5.6z'/%3E%3C/svg%3E") 0 20px / 20px no-repeat;
-}
+
+/* 추억 도감: 추억 하나에 제목, 날짜와 곳, 이야기, 사진 */
+.memories { display: grid; gap: 16px; margin-top: 12px; }
+.memories > li { padding: 20px 18px 18px; border-radius: 20px; background: #fff; }
+:is(.memories, .memory-detail) h3 { font: 400 1.35rem/1.3 var(--title); }
+:is(.memories, .memory-detail) .when { margin-top: 4px; color: var(--soft); font-size: 0.875rem; }
+:is(.memories, .memory-detail) .story { margin-top: 12px; font: 1.45rem/1.4 var(--pen); overflow-wrap: anywhere; }
+.memory-photos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 14px; }
+.memory-photos button { display: block; width: 100%; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--pink); transition: transform 0.12s ease-out; }
+.memory-photos button:active { transform: scale(0.97); }
+.memory-photos img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
 
 /* 편지 쓰기, 받은 편지 */
 .write { margin-top: 28px; padding: 22px 20px 24px; border-radius: 20px; background: #fff; }
@@ -341,32 +380,30 @@ dialog h3 { font: 700 1.5rem var(--title); }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 18px 0; text-align: left; font-size: 0.95rem; }
 dialog dt { color: var(--soft); }
 .word { font-size: 1.8rem; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.big { font-size: 3.4rem; line-height: 1.2; }
 .done { min-height: 46px; margin-top: 18px; padding: 0 28px; border: 0; border-radius: 99px; background: var(--ink); color: var(--cream); font-weight: 500; }
 .sheet > a { display: inline-block; margin-top: 6px; }
 
 /* 창고: 게임 속 가방처럼 도톰한 틀 + 탭 + 칸 + 옆 설명 */
 dialog.storage { --edge: #8a5570; --gold: #ffe27a; width: min(94vw, 470px); margin: auto; padding: 0 0 8px; background: none; overflow: visible; }
 dialog.storage[open] { animation: pop 0.26s cubic-bezier(0.2, 1.3, 0.4, 1); }
-@keyframes pop { from { transform: scale(0.85); opacity: 0; } }
 .chest { position: relative; padding-top: 46px; }
 .chest-tabs { position: absolute; top: 0; left: 20px; display: flex; gap: 6px; align-items: flex-end; height: 49px; }
-.chest-tabs button {
+.chest-tabs .tab {
   height: 42px; padding: 0 22px 3px; border: 3px solid var(--edge); border-bottom: 0; border-radius: 16px 16px 0 0;
   background: #e3a0b4; color: var(--ink); font: 700 1.05rem var(--title);
 }
-.chest-tabs [aria-selected='true'] { position: relative; z-index: 1; height: 49px; background: var(--pink); }
+.chest-tabs .tab { position: relative; z-index: 1; display: grid; place-items: center; height: 49px; background: var(--pink); }
 .chest-close {
   position: absolute; top: 28px; right: -4px; z-index: 2; width: 42px; height: 42px; padding: 0; border: 3px solid var(--edge); border-radius: 50%;
   background: var(--cream); color: var(--edge); font-weight: 700; box-shadow: 0 3px 0 var(--edge);
 }
-.chest-close:active, .use:active { transform: translateY(3px); box-shadow: 0 0 0 var(--edge); }
+.chest-close:active { transform: translateY(3px); box-shadow: 0 0 0 var(--edge); }
 .chest-body {
   display: grid; grid-template-columns: 1fr 37%; gap: 10px; padding: 14px; border: 3px solid var(--edge); border-radius: 24px;
   background: var(--pink); box-shadow: inset 0 3px 0 rgb(255 255 255 / 0.55), 0 7px 0 var(--edge), 0 22px 34px -10px rgb(43 35 64 / 0.6);
 }
 .chest-body.one { grid-template-columns: 1fr; }
-.slots, .detail, .board { border: 3px solid var(--edge); border-radius: 16px; background: var(--cream); box-shadow: inset 0 4px 0 rgb(138 85 112 / 0.12); }
+.slots { border: 3px solid var(--edge); border-radius: 16px; background: var(--cream); box-shadow: inset 0 4px 0 rgb(138 85 112 / 0.12); }
 .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; padding: 9px; align-content: start; }
 .slot {
   position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1; padding: 0;
@@ -376,18 +413,16 @@ dialog.storage[open] { animation: pop 0.26s cubic-bezier(0.2, 1.3, 0.4, 1); }
 .slot:disabled, .slot.empty { border-style: dashed; background: none; box-shadow: none; cursor: default; }
 .slot:disabled .pic { font: 700 1.2rem var(--title); color: #d3bcc5; }
 .slot[aria-pressed='true'] { border-color: var(--edge); background: var(--gold); box-shadow: inset 0 -5px 0 rgb(138 85 112 / 0.18), 0 0 0 3px rgb(255 226 122 / 0.6); }
-.slot .count { position: absolute; right: 5px; bottom: 1px; font: 700 0.78rem var(--title); color: var(--edge); -webkit-text-stroke: 3px #fff; paint-order: stroke fill; }
-.slot .using { position: absolute; left: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid #fff; border-radius: 50%; background: var(--rose); color: #fff; font-size: 0.7rem; line-height: 1; }
-.detail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 12px; line-height: 1.35; }
-.detail strong { font: 700 1rem var(--title); }
-.detail small { flex: 1; }
-.tile { display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 4px; border: 3px solid var(--edge); border-radius: 16px; background: var(--gold); font-size: 2.2rem; box-shadow: inset 0 -6px 0 rgb(138 85 112 / 0.18); }
-.tile.none { background: none; border-style: dashed; border-color: #c9a3b3; color: #d3bcc5; font: 700 1.5rem var(--title); box-shadow: none; }
-.use { width: 100%; min-height: 46px; padding: 0 4px; border: 3px solid var(--edge); border-radius: 14px; background: var(--gold); color: var(--ink); font: 700 1rem var(--title); box-shadow: 0 4px 0 var(--edge); }
-.board { min-height: 220px; padding: 14px 16px; text-align: left; }
-p.board { display: grid; place-items: center; text-align: center; color: var(--soft); }
+
+.chest-body.one .slots { grid-template-columns: repeat(4, 1fr); }
+.slot .name { font-size: 0.8125rem; line-height: 1.2; color: var(--ink); }
+.chest-hint { padding: 2px 4px 0; color: var(--edge); font-size: 0.875rem; text-align: center; }
+@keyframes pop { from { transform: scale(0.85); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* 날씨까지 붙으면 폰에서 두 줄이 되니 방문 횟수는 넓은 화면에서만 */
+@media (max-width: 420px) { .status .visits { display: none; } }
+.slot:has(.name) { align-content: center; gap: 4px; }

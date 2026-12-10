@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { hash01 } from './logic.js'
 
 const R = 2 // 행성 반지름
@@ -23,16 +24,6 @@ const DOG_DEFS = [
   { id: 'dongi', name: '동이', file: 'dongi.glb' }, // 하얀 아이
   { id: 'coco', name: '코코', file: 'coco.glb' }, // 갈색 무늬
 ]
-// 부위별로 따로 움직이기 위한 회전축 위치 (모델 좌표)
-const PIVOT = {
-  body: [0, 0.64, -0.1], head: [0, 1.15, 0.1], tail: [0.19, 0.8, -0.7],
-  leg0: [-0.29, 0.6, 0.13], leg1: [0.29, 0.6, 0.13], leg2: [-0.32, 0.6, -0.58], leg3: [0.32, 0.6, -0.58],
-}
-const partOf = (n) => {
-  const m = /^(?:Leg|Paw)[ _](\d)/.exec(n)
-  return m ? 'leg' + m[1] : /tail/i.test(n) ? 'tail' : /^(Body|Chest)/.test(n) ? 'body' : 'head'
-}
-
 const dirFrom = (theta, phi) => V(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi))
 // 별 표면에 세우기: up = 바깥쪽, fwd = 바라보는 방향
 function orient(o, up, fwd, h = 0) {
@@ -50,16 +41,22 @@ export function createPlanet(canvas, overlay, opts) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  // 색은 그대로 두고 밝은 곳만 부드럽게 누르는 톤 매핑 + 방 안 같은 은은한 반사광(모델 재질에만 들어간다)
+  renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.toneMappingExposure = 0.92
   const scene = new THREE.Scene()
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environmentIntensity = 0.35
   scene.background = new THREE.Color(SKY.day)
   const skyTo = new THREE.Color(SKY.day)
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200)
   camera.position.set(0, Math.sin(0.5) * 12, Math.cos(0.5) * 12)
   const hemi = new THREE.HemisphereLight('#ffffff', '#d9cfe6', 1.1)
-  const sun = new THREE.DirectionalLight('#ffffff', 1.2)
+  const sun = new THREE.DirectionalLight('#fff4e6', 1.2) // 살짝 따뜻한 햇살
   sun.position.set(-3, 5, 4)
   sun.castShadow = true
-  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.mapSize.setScalar(innerWidth < 700 ? 1024 : 2048)
+  sun.shadow.radius = 3
   Object.assign(sun.shadow.camera, { left: -3.6, right: 3.6, top: 3.6, bottom: -3.6, near: 1, far: 40 })
   sun.shadow.normalBias = 0.03
   camera.add(sun) // 어느 쪽에서 봐도 앞이 밝게
@@ -172,13 +169,16 @@ export function createPlanet(canvas, overlay, opts) {
       candle.position.z = z
       g.add(candle, flame)
     }
+    const hit = hitBall(0.4, { kind: 'cake' })
+    hit.position.y = 0.25
+    g.add(hit)
     g.scale.setScalar(1.35)
   })
   cake.visible = false
 
-  // 나무: 계절마다 잎 색이 바뀐다
+  // 나무: 편지가 나무로 피면 만든다. 계절마다 잎 색이 바뀐다
   const leafMat = L('#8fd17a'), trunkMat = L('#a58a7a')
-  ;[[1.3, 0], [1.42, 1.1], [1.25, 2.05], [1.4, 3.3], [1.28, 3.9], [1.38, 5.5]].forEach(([th, ph], i) => prop(th, ph, (g) => {
+  const buildTree = (g) => {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 0.36, 8), trunkMat)
     trunk.position.y = 0.17
     g.add(trunk)
@@ -188,9 +188,8 @@ export function createPlanet(canvas, overlay, opts) {
       m.scale.setScalar(r)
       g.add(m)
     }
-    g.scale.setScalar(0.95 + (i % 3) * 0.18)
-  }))
-  prop(0.98, 1.57, (g) => { // 창고 상자: 누르면 창고가 열린다
+  }
+  prop(0.98, 1.57, (g) => { // 추억 상자: 누르면 추억 도감으로 간다
     const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), L('#9c7b6b'))
     lid.position.y = 0.2
     const hit = hitBall(0.3, { kind: 'chest' })
@@ -198,24 +197,6 @@ export function createPlanet(canvas, overlay, opts) {
     g.add(box(0.34, 0.2, 0.22, '#9c7b6b', 0, 0.1, 0), lid, box(0.36, 0.035, 0.235, '#fbf7f2', 0, 0.2, 0), box(0.06, 0.08, 0.02, '#f2d16b', 0, 0.17, 0.12), hit)
     g.scale.setScalar(1.15)
   })
-  const decor = {} // 창고에서 꺼내 별에 놓는 것들
-  for (const [key, geo, color] of [
-    ['pinecone', new THREE.ConeGeometry(0.045, 0.1, 7).translate(0, 0.05, 0), '#8a6a52'],
-    ['shell', new THREE.SphereGeometry(0.055, 10, 6).scale(1, 0.45, 0.8).translate(0, 0.02, 0), '#f6d9df'],
-  ]) {
-    decor[key] = new THREE.InstancedMesh(geo, L(color), 9)
-    for (let i = 0; i < 9; i++) {
-      const d = dirFrom(0.25 + hash01(key, i) * 0.75, hash01(key, i + 50) * 6.28)
-      orient(o3, d, downhill(d))
-      o3.rotateY(i)
-      o3.scale.setScalar(1)
-      o3.updateMatrix()
-      decor[key].setMatrixAt(i, o3.matrix)
-    }
-    decor[key].castShadow = true
-    decor[key].visible = false
-    scene.add(decor[key])
-  }
   // 별 아래를 감싸는 구름
   const clouds = new THREE.Group()
   const cloudMat = L('#ffffff')
@@ -252,6 +233,22 @@ export function createPlanet(canvas, overlay, opts) {
   const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#fbf7f2', size: 1.7, sizeAttenuation: false, transparent: true }))
   scene.add(stars)
 
+  // ── 서울 날씨: 비나 눈이 행성 쪽으로 떨어진다 ──
+  const DROPS = 500
+  const dropDir = [...Array(DROPS)].map(() => V().randomDirection())
+  const dropR = dropDir.map(() => R + Math.random() * 3)
+  const dropPos = new Float32Array(DROPS * 3)
+  const dropMat = new THREE.PointsMaterial({ size: 0.05, transparent: true, depthWrite: false })
+  const drops = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dropPos, 3)), dropMat)
+  drops.visible = false
+  const placeDrops = () => {
+    dropDir.forEach((d, i) => _drop.copy(d).multiplyScalar(dropR[i]).toArray(dropPos, i * 3))
+    drops.geometry.attributes.position.needsUpdate = true
+  }
+  const _drop = V()
+  placeDrops()
+  scene.add(drops)
+
   const pawMat = new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.7 })
   const paw = new THREE.Group()
   ;[[0, -0.25, 0.2], [-0.5, 0.2, 0.1], [-0.18, 0.5, 0.1], [0.18, 0.5, 0.1], [0.5, 0.2, 0.1]].forEach(([x, y, r]) => {
@@ -279,34 +276,119 @@ export function createPlanet(canvas, overlay, opts) {
   const lanternMat = new THREE.MeshBasicMaterial({ color: '#fff0b8' })
   scene.add(balloons, lanterns)
 
-  // ── 편지 꽃 ──
+  // ── 편지 꽃·나무: 편지마다 꽃 또는 나무가 핀다 ──
+  // 모양과 색은 편지 id로 정해서 어느 기기에서 봐도 같다. 처음엔 작게 돋아나 일주일 동안 자란다
   const flowers = new THREE.Group()
   scene.add(flowers)
   const petalGeo = new THREE.SphereGeometry(0.035, 8, 6)
   const stemGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.16)
-  const petalMat = L('#f3c3d0'), coreMat = L('#fff3b0'), stemMat = L('#5f9e5a')
+  const stemMat = L('#5f9e5a'), mats = {}
+  const mat = (c) => (mats[c] ||= L(c))
+  const PETALS = ['#f3c3d0', '#f7a8c0', '#fff3b0', '#c9b8e8', '#ffffff', '#b7d4f5', '#e8a6d8']
+  const bead = (c, x, y, z, sx, sy = sx, sz = sx) => {
+    const m = new THREE.Mesh(petalGeo, mat(c))
+    m.position.set(x, y, z)
+    m.scale.set(sx, sy, sz)
+    return m
+  }
+  const BLOOMS = [
+    (g, c, k) => { // 데이지: 꽃잎 5~7장
+      const n = 5 + Math.floor(k * 3)
+      for (let i = 0; i < n; i++) { const t = (i / n) * 6.28; g.add(bead(c, Math.cos(t) * 0.045, 0.165, Math.sin(t) * 0.045, 1)) }
+    },
+    (g, c) => { // 튤립: 길쭉한 꽃잎 셋이 컵처럼 모인다
+      for (let i = 0; i < 3; i++) { const t = i * 2.09, m = bead(c, Math.cos(t) * 0.022, 0.19, Math.sin(t) * 0.022, 0.9, 1.7, 0.9); m.rotation.set(Math.sin(t) * 0.35, 0, -Math.cos(t) * 0.35); g.add(m) }
+    },
+    (g, c) => { // 방울꽃: 작은 공이 소복하게
+      for (const [x, y, z] of [[0, 0.2, 0], [0.03, 0.17, 0.02], [-0.03, 0.17, 0.02], [0, 0.17, -0.035], [0.025, 0.2, -0.02], [-0.025, 0.2, -0.015]]) g.add(bead(c, x, y, z, 0.75))
+    },
+    (g, c) => { // 별꽃: 납작하고 가는 꽃잎 여섯 장
+      for (let i = 0; i < 6; i++) { const t = i * 1.047, m = bead(c, Math.cos(t) * 0.05, 0.165, Math.sin(t) * 0.05, 1.6, 0.35, 0.55); m.rotation.y = -t; g.add(m) }
+    },
+  ]
+  const grown = (entry) => Math.min(1, (Date.now() - new Date(entry.created_at || Date.now())) / 6048e5) // 쓴 지 일주일이면 다 자란다
   function setLetters(list) {
-    for (const f of flowers.children) picks.splice(picks.indexOf(f.userData.hit), 1)
-    flowers.clear()
-    for (const entry of list.slice(-80)) { // shortcut: 최근 80송이만 피운다, 더 필요하면 숫자를 올릴 것
-      const g = new THREE.Group()
-      const d = dirFrom(0.25 + hash01(entry.id, 1) * 1.1, hash01(entry.id, 2) * 6.28)
+    const keep = new Set(list.slice(-80).map((e) => e.id)) // shortcut: 최근 80개만 피운다, 더 필요하면 숫자를 올릴 것
+    for (const g of [...flowers.children]) if (!keep.has(g.userData.id)) { picks.splice(picks.indexOf(g.userData.hit), 1); flowers.remove(g) }
+    const have = new Set(flowers.children.map((g) => g.userData.id))
+    for (const entry of list.slice(-80)) {
+      if (have.has(entry.id)) continue
+      const g = new THREE.Group(), id = entry.id
+      const tree = hash01(id, 3) < 0.25
+      // 나무는 강아지들이 노는 꼭대기를 피해 옆구리에, 꽃은 넓게
+      const d = tree ? dirFrom(1.15 + hash01(id, 1) * 0.35, hash01(id, 2) * 6.28) : dirFrom(0.25 + hash01(id, 1) * 1.1, hash01(id, 2) * 6.28)
       orient(g, d, downhill(d))
+      if (tree) buildTree(g)
+      else {
+        const c = PETALS[Math.floor(hash01(id, 5) * PETALS.length)]
+        const stem = new THREE.Mesh(stemGeo, stemMat)
+        stem.position.y = 0.08
+        g.add(stem, bead(c === '#fff3b0' ? '#f2d16b' : '#fff3b0', 0, 0.17, 0, 1))
+        BLOOMS[Math.floor(hash01(id, 4) * BLOOMS.length)](g, c, hash01(id, 6))
+      }
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true })
+      const hit = hitBall(tree ? 0.35 : 0.14, { kind: 'flower', entry })
+      hit.position.y = tree ? 0.4 : 0.15
+      g.add(hit)
+      Object.assign(g.userData, { id, hit, size: tree ? (0.55 + 0.6 * grown(entry)) * (1 + hash01(id, 7) * 0.15) : 0.8 + 0.7 * grown(entry) })
+      g.scale.setScalar(reduced ? g.userData.size : 0.001)
+      flowers.add(g)
+    }
+  }
+  // ── 기일: 무지개다리, 가랜드, 강아지집 앞에 놓인 꽃 ──
+  const RAINBOW = ['#f4a7b9', '#f9e79f', '#a8e6cf', '#a7d3f2', '#c9b8e8'] // 주황은 뺀 연한 무지개
+  const bridge = new THREE.Group()
+  scene.add(bridge)
+  // 강아지들이 반기러 오는 자리(화면 왼쪽 옆구리)에 한쪽 발을 대고, 다른 쪽은 하늘 멀리 걸친다
+  function buildBridge() {
+    bridge.clear()
+    const f = camFlat(), r = V().crossVectors(UP, f)
+    const a = V().copy(r).multiplyScalar(-0.9).addScaledVector(UP, 0.35).normalize().multiplyScalar(R)
+    const b = V().copy(a).addScaledVector(r, -5).addScaledVector(UP, 2.2).addScaledVector(f, -2.5)
+    const x = V().subVectors(a, b).normalize(), y = V().copy(UP).addScaledVector(x, -UP.dot(x)).normalize()
+    bridge.position.addVectors(a, b).multiplyScalar(0.5)
+    bridge.quaternion.setFromRotationMatrix(_m.makeBasis(x, y, V().crossVectors(x, y)))
+    const rad = a.distanceTo(b) / 2
+    RAINBOW.forEach((c, i) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(rad + (2 - i) * 0.075, 0.04, 8, 64, Math.PI), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85 }))
+      bridge.add(m)
+    })
+  }
+  const garland = new THREE.Group()
+  {
+    const flagGeo = new THREE.ConeGeometry(0.05, 0.11, 3).rotateX(Math.PI)
+    const pts = []
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * 6.28, sag = Math.abs(Math.sin(i * Math.PI / 4)) * 0.09 // 기둥 사이가 살짝 처진다
+      pts.push(V(Math.cos(a) * 2.08, 0.62 - sag, Math.sin(a) * 2.08))
+    }
+    garland.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 192, 0.006, 4, true), L('#fbf7f2')))
+    pts.forEach((p, i) => {
+      if (i % 2) return
+      const m = new THREE.Mesh(flagGeo, L(RAINBOW[(i / 2) % RAINBOW.length]))
+      m.position.copy(p).y -= 0.055
+      m.lookAt(0, m.position.y, 0)
+      garland.add(m)
+    })
+  }
+  scene.add(garland)
+  const offerings = new THREE.Group()
+  scene.add(offerings)
+  // 가족이 놓고 간 꽃 n송이를 강아지집 문 앞에 소복이 (모양·색은 순서마다 정해져 있다)
+  function setOfferings(n) {
+    const home = dirFrom(1.02, 0.5), dh = downhill(home), side = V().crossVectors(home, dh)
+    for (let i = offerings.children.length; i < Math.min(n, 60); i++) {
+      const g = new THREE.Group()
+      const d = V().copy(home).addScaledVector(dh, 0.15 + hash01('o' + i, 1) * 0.09).addScaledVector(side, (hash01('o' + i, 2) - 0.5) * 0.3).normalize()
+      orient(g, d, downhill(d))
+      const c = PETALS[Math.floor(hash01('o' + i, 3) * PETALS.length)]
       const stem = new THREE.Mesh(stemGeo, stemMat)
       stem.position.y = 0.08
-      const core = new THREE.Mesh(petalGeo, coreMat)
-      core.position.y = 0.17
-      g.add(stem, core)
-      for (let i = 0; i < 5; i++) {
-        const p = new THREE.Mesh(petalGeo, petalMat)
-        p.position.set(Math.cos(i * 1.257) * 0.045, 0.165, Math.sin(i * 1.257) * 0.045)
-        g.add(p)
-      }
-      const hit = hitBall(0.14, { kind: 'flower', entry })
-      hit.position.y = 0.15
-      g.userData.hit = hit
-      g.add(hit)
-      flowers.add(g)
+      g.add(stem, bead(c === '#fff3b0' ? '#f2d16b' : '#fff3b0', 0, 0.17, 0, 1))
+      BLOOMS[Math.floor(hash01('o' + i, 4) * BLOOMS.length)](g, c, hash01('o' + i, 5))
+      g.userData.size = 0.75
+      g.scale.setScalar(reduced ? 0.75 : 0.001)
+      offerings.add(g)
     }
   }
   function setLanterns(n) {
@@ -318,29 +400,6 @@ export function createPlanet(canvas, overlay, opts) {
     }
   }
 
-  // ── 반짝이(땅 파는 자리) ──
-  const sparkles = new THREE.Group()
-  scene.add(sparkles)
-  const sparkGeo = new THREE.OctahedronGeometry(0.055)
-  const sparkMat = new THREE.MeshBasicMaterial({ color: '#ffe27a' })
-  function setSparkles(spots) {
-    for (const s of sparkles.children) picks.splice(picks.indexOf(s.userData.hit), 1)
-    sparkles.clear()
-    for (const spot of spots) {
-      const g = new THREE.Group()
-      const d = dirFrom(spot.theta, spot.phi)
-      orient(g, d, downhill(d))
-      const gem = new THREE.Mesh(sparkGeo, sparkMat)
-      gem.position.y = 0.14
-      const hit = hitBall(0.22, { kind: 'dig', i: spot.i, dir: d })
-      hit.position.y = 0.1
-      g.userData = { hit, gem, i: spot.i }
-      g.add(gem, hit)
-      sparkles.add(g)
-    }
-  }
-
-  // ── 흙 알갱이 ──
   // 생일 폭죽: 하늘에서 동그랗게 터졌다가 흩어진다
   const sparks = []
   const sparkBall = new THREE.SphereGeometry(0.04, 6, 4)
@@ -356,18 +415,6 @@ export function createPlanet(canvas, overlay, opts) {
       m.position.copy(at)
       scene.add(m)
       sparks.push({ m, v: V().randomDirection().multiplyScalar(1.1 + Math.random() * 0.5), life: 1.3 })
-    }
-  }
-
-  const bits = []
-  const bitGeo = new THREE.SphereGeometry(0.02, 5, 4)
-  const dirtMat = L('#8a6a52')
-  function burst(pos, vel, n) {
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(bitGeo, dirtMat)
-      m.position.copy(pos)
-      scene.add(m)
-      bits.push({ m, v: V().randomDirection().multiplyScalar(0.5).add(vel), life: 0.7 })
     }
   }
 
@@ -410,14 +457,12 @@ export function createPlanet(canvas, overlay, opts) {
 
   // ── 강아지 ──
   let t = 0 // 별의 시간(초). 화면에서 벗어나면 멈춘다
-  let activity = null // 지금 하는 놀이: greet | snack | ball | dig
+  let activity = null // 지금 하는 놀이: greet | snack | ball
   let resumeAt = 0
   const poke = () => { controls.autoRotate = false; resumeAt = t + 6 }
   const busy = () => opts.onToast('잠깐, 지금 노는 중이야!')
 
-  const arcGeo = new THREE.TorusGeometry(0.085, 0.024, 6, 12, Math.PI)
-  const inkMat = new THREE.MeshBasicMaterial({ color: '#2b2340' })
-  const gold = L('#f2d16b'), cream = L('#fbf7f2'), rose = L('#e58aa6'), green = L('#6fbf6a')
+  const cream = L('#fbf7f2')
   const mesh = (geo, mat, x = 0, y = 0, z = 0, s = 1) => {
     const m = new THREE.Mesh(geo, mat)
     m.position.set(x, y, z)
@@ -436,16 +481,13 @@ export function createPlanet(canvas, overlay, opts) {
     h.rotation.z = -0.12
     return h
   }
-  const makeClover = () => group(...[0, 1, 2, 3].map((i) => {
-    const m = mesh(ball8, green, Math.cos(i * 1.571) * 0.075, 0, Math.sin(i * 1.571) * 0.075)
-    m.scale.set(0.085, 0.03, 0.085)
-    return m
-  }))
-  const makeBell = () => group(mesh(new THREE.TorusGeometry(0.37, 0.04, 8, 28).rotateX(Math.PI / 2), rose), mesh(ball8, gold, 0, -0.07, 0.38, 0.085))
-  const starPieceGeo = new THREE.OctahedronGeometry(0.13)
-
   const loader = new GLTFLoader()
-  let worn = new Set()
+  const soften = (root) => root.traverse((o) => {
+    if (!o.isMesh) return
+    o.castShadow = o.receiveShadow = true
+    const m = o.material
+    if (m.isMeshStandardMaterial) Object.assign(m, { roughness: Math.max(m.roughness, 0.82), metalness: 0 })
+  })
   const dogs = DOG_DEFS.map((def, i) => {
     const d = {
       ...def, p: V(), h: V(1, 0, 0), target: null, speed: 0, reach: 0.06, onArrive: null,
@@ -469,39 +511,18 @@ export function createPlanet(canvas, overlay, opts) {
 
     loader.load(import.meta.env.BASE_URL + 'models/' + def.file, (g) => {
       const model = g.scene
-      const src = model.getObjectByProperty('isMesh', true).parent
-      d.parts = {}
-      for (const k in PIVOT) {
-        d.parts[k] = new THREE.Group()
-        d.parts[k].position.fromArray(PIVOT[k])
-        model.add(d.parts[k])
-      }
-      model.updateMatrixWorld(true)
-      for (const ch of [...src.children]) {
-        ch.castShadow = true
-        if (/^Eye/.test(ch.name)) d.eyes.push(ch)
-        d.parts[partOf(ch.name)].attach(ch)
-      }
-      // 부위 안 좌표에 붙이고 일단 숨긴다
-      const on = (part, o, x, y, z) => {
-        o.position.set(x, y, z)
-        o.visible = false
-        o.traverse((m) => (m.castShadow = true))
-        d.parts[part].add(o)
-        return o
-      }
-      d.happy = [-1, 1].map((s) => on('head', new THREE.Mesh(arcGeo, inkMat), s * 0.26, 0.36, 0.52)) // 쓰다듬을 때 ^^ 눈
-      d.hat = on('head', makeHat(), 0.05, 0.7, 0.05)
+      soften(model)
+      // 모델 안의 뼈 (회전축이 모델 축과 같아서 rotation.x·z 를 그대로 쓴다)
+      const bone = (n) => model.getObjectByName(n)
+      d.parts = Object.fromEntries(['body', 'head', 'tail', 'leg0', 'leg1', 'leg2', 'leg3'].map((k) => [k, bone(k)]))
+      d.eyes = [bone('eye0'), bone('eye1')] // 쓰다듬으면 위아래로 납작하게 눌러 눈을 감는다
+      const ev = d.eyes[1].position.clone().sub(d.eyes[0].position)
+      d.faceYaw = Math.atan2(-ev.z, ev.x) // 원래 모델이 고개를 옆으로 돌리고 있는 각 (눈 두 개를 잇는 선으로)
+      d.hat = makeHat()
+      d.hat.visible = false
+      d.hat.traverse((m) => (m.castShadow = true))
+      bone('hat').add(d.hat)
       d.hat.scale.setScalar(1.25)
-      const mouthBone = bone.clone()
-      mouthBone.scale.setScalar(3.4)
-      d.wear = { // 창고에서 꺼내 입히는 것들
-        clover: on('head', makeClover(), 0.3, 0.76, 0.2),
-        star: on('head', new THREE.Mesh(starPieceGeo, sparkMat), 0, 1.5, 0),
-        bell: on('body', makeBell(), 0, 0.36, 0.24),
-        bone: on('head', mouthBone, 0, 0.05, 0.7),
-      }
-      d.wear.clover.rotation.z = -0.45
       const hit = hitBall(1.2, { kind: 'dog', dog: d })
       hit.position.y = 1
       model.add(hit)
@@ -516,20 +537,9 @@ export function createPlanet(canvas, overlay, opts) {
     })
     return d
   })
-  // 고깔모자와 창고 물건을 지금 상태대로 보이게
+  // 고깔모자를 지금 모드대로
   function dress() {
-    for (const d of dogs) {
-      if (!d.ready) continue
-      d.hat.visible = look.mode === 'birthday'
-      for (const k in d.wear) d.wear[k].visible = worn.has(k)
-      d.wear.star.visible &&= look.mode !== 'birthday' // 모자랑 겹치니까
-    }
-    for (const k in decor) decor[k].visible = worn.has(k)
-    ball.mesh.material.color.set(worn.has('ball') ? '#d9e66a' : '#f3c3d0')
-  }
-  function setWorn(keys) {
-    worn = new Set(keys)
-    dress()
+    for (const d of dogs) if (d.ready) d.hat.visible = look.mode === 'birthday'
   }
 
   const camFlat = () => V().copy(camera.position).setY(0).normalize()
@@ -541,7 +551,7 @@ export function createPlanet(canvas, overlay, opts) {
   }
   const face = (d) => d.h.copy(camera.position).addScaledVector(d.p, -camera.position.dot(d.p)).normalize()
   function goTo(d, target, speed, onArrive = null, reach = 0.06) {
-    Object.assign(d, { target, speed, onArrive, reach, until: 0, after: null, anim: 'idle' })
+    Object.assign(d, { target, speed, onArrive, reach, until: 0, after: null, anim: 'idle', face: null })
   }
   const stop = (d) => goTo(d, null, 0)
   function act(d, anim, secs, after) {
@@ -563,7 +573,7 @@ export function createPlanet(canvas, overlay, opts) {
       }
       if (reduced) { d.p.copy(front(side)); done(); return }
       d.p.copy(r).multiplyScalar(-0.9).addScaledVector(UP, 0.35).addScaledVector(f, i ? 0.35 : 0.1).normalize()
-      goTo(d, front(side), 1.1, done)
+      goTo(d, front(side), look.mode === 'memorial' && look.lead && d.id !== look.lead ? 0.6 : 1.1, done)
     })
   }
 
@@ -571,7 +581,12 @@ export function createPlanet(canvas, overlay, opts) {
     const lead = dogs[0]
     if (d !== lead && d.p.angleTo(lead.p) > 0.45) { // 코코는 동이가 멀어지면 따라간다
       goTo(d, V().randomDirection().multiplyScalar(0.3).add(lead.p).normalize(), 0.5, null, 0.12)
-    } else goTo(d, dirFrom(0.08 + Math.random() * 0.7, Math.random() * 6.28), 0.22)
+    } else {
+      let to
+      do to = dirFrom(0.08 + Math.random() * 0.7, Math.random() * 6.28)
+      while (memory && to.angleTo(memory.at) < 0.4) // 펼쳐 둔 추억 장면 안으로는 들어가지 않는다
+      goTo(d, to, 0.22)
+    }
   }
 
   function updateDog(d, dt) {
@@ -579,6 +594,8 @@ export function createPlanet(canvas, overlay, opts) {
     if (d.belly && t > d.bellyUntil) { d.belly = false; d.pet = 0 }
     if (!petting && !d.belly) d.pet = Math.max(0, d.pet - dt * 200)
     let moving = false
+    const away = memory && !activity && !d.until && d.root.visible && d.p.angleTo(memory.at) < 0.4 && !(d.target && d.target.angleTo(memory.at) >= 0.4)
+    if (away) goTo(d, dirFrom(0.5, Math.atan2(memory.at.z, memory.at.x) + Math.PI), 0.5) // 인사 놀이 등으로 장면 안에 남아 있으면 나중에라도 비켜 준다
     if (!petting && !d.belly) {
       if (d.until) {
         if (t > d.until) {
@@ -589,7 +606,7 @@ export function createPlanet(canvas, overlay, opts) {
       } else if (d.target) {
         if (d.p.angleTo(d.target) < d.reach) {
           const f = d.onArrive
-          Object.assign(d, { target: null, onArrive: null, idleUntil: t + 1 + Math.random() * 3 })
+          Object.assign(d, { target: null, onArrive: null, idleUntil: t + 1 + Math.random() * 3, face: null })
           f?.()
         } else {
           _c.copy(d.target).addScaledVector(d.p, -d.target.dot(d.p))
@@ -598,6 +615,7 @@ export function createPlanet(canvas, overlay, opts) {
           moving = true
         }
       } else if (!activity && t > d.idleUntil) roam(d)
+      else if (d.face && t < d.idleUntil) d.h.lerp(d.face, Math.min(1, dt * 5)) // 말 거는 동안 얼굴을 이쪽으로
     }
     d.h.addScaledVector(d.p, -d.h.dot(d.p)).normalize()
     orient(d.root, d.p, d.h)
@@ -606,8 +624,7 @@ export function createPlanet(canvas, overlay, opts) {
     if (moving) d.phase += dt * (6 + d.speed * 14)
     const sw = moving ? Math.sin(d.phase) * 0.7 : 0
     ;[sw, -sw, -sw, sw].forEach((x, i) => {
-      P['leg' + i].rotation.x = d.belly ? Math.sin(t * 9 + i * 1.7) * 0.5 // 배 보이고 꼼지락
-        : d.anim === 'dig' && i < 2 ? Math.sin(t * 28 + i * 3.14) * 0.9 : x
+      P['leg' + i].rotation.x = d.belly ? Math.sin(t * 9 + i * 1.7) * 0.5 : x // 배 보이면 꼼지락
     })
     P.tail.rotation.z = Math.sin(t * (happy ? 24 : moving ? 11 : 6) + d.seed) * (happy ? 0.5 : 0.28)
     if (t > d.tiltAt) { // 가끔 고개 갸웃
@@ -617,14 +634,17 @@ export function createPlanet(canvas, overlay, opts) {
     P.head.rotation.z = damp(P.head.rotation.z, moving ? 0 : d.headTilt, dt, 5)
     P.head.rotation.x = damp(P.head.rotation.x, d.anim === 'eat' ? 0.55 + Math.sin(t * 16) * 0.12 : 0, dt, 12)
     d.tilt.rotation.z = damp(d.tilt.rotation.z, d.belly ? 1.75 : 0, dt, 6)
-    d.tilt.rotation.x = damp(d.tilt.rotation.x, d.anim === 'dig' ? 0.3 : 0, dt)
     d.tilt.position.y = damp(d.tilt.position.y, d.belly ? 0.15 : moving ? Math.abs(Math.sin(d.phase)) * 0.04 : 0, dt, 14)
-    for (const e of d.eyes) e.visible = !happy
-    for (const e of d.happy) e.visible = happy
-    if (d.anim === 'dig' && (d.dirt = (d.dirt || 0) + dt) > 0.1) {
-      d.dirt = 0
-      burst(_a.copy(d.root.position).addScaledVector(d.p, 0.05), _b.copy(d.p).multiplyScalar(1.6).addScaledVector(d.h, -1), 2)
-    }
+    for (const e of d.eyes) e.scale.y = damp(e.scale.y, happy ? 0.12 : 1, dt, 16)
+  }
+
+  // 누른 아이는 멈춰서 얼굴(몸이 아니라)을 카메라 쪽으로 돌리고 말하는 동안 기다린다
+  function faceCamera(d, ms) {
+    if (activity || d.belly) return
+    const c = camera.position.clone().addScaledVector(d.p, -R)
+    c.addScaledVector(d.p, -c.dot(d.p)).normalize()
+    d.face = c.applyAxisAngle(d.p, -d.faceYaw)
+    Object.assign(d, { target: null, onArrive: null, idleUntil: t + ms / 1000 })
   }
 
   function petDog(d, dist) {
@@ -749,21 +769,179 @@ export function createPlanet(canvas, overlay, opts) {
   }
 
   // ── 땅 파기 ──
-  function digAt(spot) {
-    if (activity) return busy()
-    const free = dogs.filter((d) => !d.belly)
-    if (!free.length) return
-    const d = free.sort((a, b) => a.p.angleTo(spot.dir) - b.p.angleTo(spot.dir))[0]
-    poke()
-    activity = 'dig'
-    goTo(d, spot.dir, 0.9, () => {
-      say(d, '여기 뭐가 있는 것 같아! 파볼게!')
-      act(d, 'dig', 2.8, () => {
-        activity = null
-        opts.onDig(spot.i)
-      })
-    }, 0.13)
+  // ── 추억 장면: 추억 상자에서 고르면 별 앞쪽에 펼쳐지고, 주인공이 그 앞에 와서 앉는다 ──
+  // 배추 한 통 (지름 1, 길이 1). 밑동(아래)은 희고 위로 갈수록 연두, 윗부분 잎은 주름
+  let cabbage
+  const cabbageGeo = () => cabbage ||= (() => {
+    const prof = [[0, 0], [0.22, 0.005], [0.34, 0.03], [0.42, 0.09], [0.46, 0.2], [0.47, 0.35], [0.49, 0.52], [0.5, 0.68], [0.48, 0.8], [0.43, 0.89], [0.33, 0.96], [0.18, 0.995], [0, 1]]
+    const geo = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y - 0.5)), 40) // 점을 공유해야 면이 매끈하게 이어진다
+    const p = geo.attributes.position, col = [], white = new THREE.Color('#f4f6e8'), green = new THREE.Color('#a9d46a'), c = new THREE.Color()
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i) + 0.5, z = p.getZ(i), ang = Math.atan2(z, x)
+      const leafy = THREE.MathUtils.smoothstep(y, 0.35, 0.8)
+      const k = 1 + leafy * 0.07 * Math.sin(ang * 11 + y * 24) // 윗잎 주름
+      p.setXYZ(i, x * k, y - 0.5, z * k)
+      c.copy(white).lerp(green, leafy * (0.8 + 0.2 * Math.sin(ang * 5))) // 잎맥처럼 살짝 얼룩지게
+      col.push(c.r, c.g, c.b)
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    geo.computeVertexNormals()
+    return geo
+  })()
+  const cabbageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 })
+  // 사진 속 짚 깔개: 겨자색 엮음 무늬에 가장자리는 분홍 체크
+  const wovenMat = () => {
+    const cv = document.createElement('canvas')
+    cv.width = 256, cv.height = 148
+    const x = cv.getContext('2d')
+    for (let i = 0; i < 64; i++) for (let j = 0; j < 37; j++) {
+      const edge = i < 3 || j < 3 || i > 60 || j > 33
+      x.fillStyle = edge ? ((i + j) % 2 ? '#e58f97' : '#efbc55') : (i + j) % 2 ? '#e7b24a' : '#d49a35'
+      x.fillRect(i * 4, j * 4, 4, 4)
+    }
+    const tex = new THREE.CanvasTexture(cv)
+    tex.colorSpace = THREE.SRGBColorSpace
+    return tex
   }
+  const SCENES = {
+    kimjang(g) { // 김장한 날: 깔개 위, 수북한 배추 앞에 노란 조끼 입고 햇볕 쬐는 코코
+      const mat = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.014, 0.54), new THREE.MeshStandardMaterial({ map: wovenMat(), roughness: 0.9 }))
+      mat.position.set(0, 0.007, 0.2)
+      mat.receiveShadow = true
+      g.add(mat)
+      for (let row = 0; row < 4; row++) {
+        for (let i = 0; i < 5 - row; i++) {
+          const c = new THREE.Mesh(cabbageGeo(), cabbageMat)
+          c.scale.set(0.17 + hash01('cab' + row, i) * 0.03, 0.27, 0.17)
+          c.position.set((i - (4 - row) / 2) * 0.16, 0.08 + row * 0.115, -0.16 + row * 0.025)
+          c.rotation.set(Math.PI / 2, 0, (i + row) % 2 ? 0.35 + row * 0.1 : -0.35 - row * 0.1) // 밑동이 앞뒤로 엇갈리게
+          if ((i + row) % 3 === 0) c.rotation.z += Math.PI
+          c.castShadow = c.receiveShadow = true
+          g.add(c)
+        }
+      }
+      return { hide: ['coco'], models: [{ file: 'coco-vest.glb', at: [0, 0, 0.16] }] }
+    },
+    stroller(g) { // 유모차 타고 한강 가던 날: 강가 산책길, 세이지색 유모차에 나란히 탄 동이와 코코
+      const add = (m, x, y, z) => (m.position.set(x, y, z), g.add(m), m)
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.012, 0.34), L('#ddd2c1')), 0, 0.006, 0.12) // 산책길
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.01, 0.34), new THREE.MeshStandardMaterial({ color: '#9fc9e2', roughness: 0.25 })), 0, 0.005, -0.24) // 한강
+      const sage = new THREE.MeshStandardMaterial({ color: '#a9bb96', roughness: 0.85, side: THREE.DoubleSide })
+      const frame = L('#f1e8d6')
+      const tub = new THREE.LatheGeometry([[0, 0], [0.9, 0], [1, 0.15], [1.05, 0.6], [1.08, 1]].map(([a, b]) => new THREE.Vector2(a, b)), 32)
+      add(new THREE.Mesh(tub, sage), 0, 0.16, 0.04).scale.set(0.3, 0.22, 0.22) // 바구니 (위가 열려 있다)
+      add(new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.06, 8, 40).rotateX(Math.PI / 2), frame), 0, 0.38, 0.04).scale.set(0.3, 0.3, 0.22) // 테두리
+      const hood = add(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 10, Math.PI, Math.PI, 0, Math.PI / 2), sage), 0, 0.37, 0.0) // 뒤쪽 차양
+      hood.scale.set(0.31, 0.3, 0.23)
+      hood.rotation.x = -0.3
+      const bar = (a, b, rad, mat) => { // 두 점을 잇는 막대
+        const A = V(...a), B = V(...b), m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, A.distanceTo(B), 10), mat)
+        m.position.copy(A).add(B).multiplyScalar(0.5)
+        m.quaternion.setFromUnitVectors(UP, B.clone().sub(A).normalize())
+        return g.add(m)
+      }
+      for (const sx of [-1, 1]) {
+        bar([sx * 0.29, 0.34, -0.12], [sx * 0.29, 0.64, -0.34], 0.014, frame) // 손잡이 기둥
+        for (const sz of [-1, 1]) {
+          bar([sx * 0.2, 0.18, 0.04 + sz * 0.1], [sx * 0.25, 0.07, 0.04 + sz * 0.16], 0.012, frame) // 바퀴 다리
+          add(new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.017, 8, 20).rotateY(Math.PI / 2), L('#7e9270')), sx * 0.26, 0.07, 0.04 + sz * 0.16)
+          add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 14).rotateZ(Math.PI / 2), frame), sx * 0.26, 0.07, 0.04 + sz * 0.16)
+        }
+      }
+      bar([-0.31, 0.65, -0.35], [0.31, 0.65, -0.35], 0.022, L('#c9a06c')) // 손잡이
+      return { hide: ['dongi', 'coco'], lift: 0.5, models: [{ file: 'dongi.glb', at: [-0.12, 0.17, 0.04] }, { file: 'coco.glb', at: [0.13, 0.17, 0.05] }] }
+    },
+    picnic(g) { // 한강 소풍: 돗자리 끝에 가족 셋의 신발, 컵 세 개, 바구니. 가운데서 간식 먹는 동이와 코코
+      const add = (m, x, y, z) => (m.position.set(x, y, z), g.add(m), m)
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.01, 0.3), new THREE.MeshStandardMaterial({ color: '#9fc9e2', roughness: 0.25 })), 0, 0.005, -0.3) // 한강
+      const cv = document.createElement('canvas') // 분홍 체크 돗자리
+      cv.width = cv.height = 128
+      const x2 = cv.getContext('2d')
+      x2.fillStyle = '#fbf3ea'
+      x2.fillRect(0, 0, 128, 128)
+      x2.fillStyle = 'rgba(236,150,170,0.55)'
+      for (let i = 0; i < 8; i++) { x2.fillRect(i * 16, 0, 8, 128); x2.fillRect(0, i * 16, 128, 8) }
+      const tex = new THREE.CanvasTexture(cv)
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+      tex.repeat.set(3, 2)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.012, 0.58), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 })), 0, 0.006, 0.08).receiveShadow = true
+      const shoe = new THREE.CapsuleGeometry(0.022, 0.05, 4, 10).rotateX(Math.PI / 2)
+      ;['#e9dcc6', '#f3c3d0', '#b9d4ea'].forEach((c, i) => { // 엄마·세희·설희가 벗어 둔 신발과 컵
+        for (const sx of [-1, 1]) add(new THREE.Mesh(shoe, L(c)), (i - 1) * 0.22 + sx * 0.028, 0.014, 0.42).scale.set(1, 0.55, 1)
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.021, 0.055, 14), L(c)), -0.36 + i * 0.07, 0.04, -0.14)
+      })
+      const basket = add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.11), L('#d3a76b')), 0.33, 0.052, -0.12)
+      basket.add(new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.008, 6, 16, Math.PI), L('#b98a4f')).translateY(0.04))
+      const bowl = new THREE.CylinderGeometry(0.06, 0.045, 0.03, 18)
+      for (const [bx, c] of [[-0.12, '#f3c3d0'], [0.13, '#b9d4ea']]) { // 간식 그릇
+        add(new THREE.Mesh(bowl, L(c)), bx, 0.027, 0.2)
+        for (let k = 0; k < 4; k++) add(new THREE.Mesh(ball8, L('#b87a45')), bx + Math.cos(k * 1.6) * 0.025, 0.045, 0.2 + Math.sin(k * 1.6) * 0.02).scale.setScalar(0.014)
+      }
+      return { hide: ['dongi', 'coco'], models: [{ file: 'dongi.glb', at: [-0.12, 0.012, 0.02], eat: true }, { file: 'coco.glb', at: [0.13, 0.012, 0.03], eat: true }] }
+    },
+  }
+  let memory = null
+  // 장면마다 그날 모습의 주인공 모델을 깔개에 앉히고, 돌아다니던 그 아이는 잠깐 숨긴다
+  function showMemory(key, line) {
+    if (memory) {
+      scene.remove(memory.g)
+      clearTimeout(memory.talk.hideT)
+      clearInterval(memory.talk.typer)
+      memory.talk.anchor.remove()
+      picks.splice(picks.indexOf(memory.hit), 1)
+      for (const d of dogs) if (memory.hide.includes(d.id)) d.root.visible = true
+      memory = null
+      if (!SCENES[key]) flyTo(home, controls.maxDistance, Math.sin(0.5)) // 치우면 처음 구도(fit 의 높이각)로 물러난다
+    }
+    if (!SCENES[key]) return
+    const f = camFlat(), g = new THREE.Group()
+    const at = f.clone().multiplyScalar(0.5).addScaledVector(UP, 0.87).normalize()
+    orient(g, at, f.clone().addScaledVector(at, -f.dot(at)).normalize())
+    const info = SCENES[key](g)
+    g.scale.setScalar(1.5)
+    const hit = hitBall(0.35, { kind: 'memory' })
+    hit.position.y = 0.12
+    g.add(hit)
+    g.traverse((o) => { if (o.isMesh && o.material !== ghost) o.castShadow = true })
+    scene.add(g)
+    // 장면 위에 뜨는 그날의 한마디 (강아지 말풍선과 같은 모양)
+    const talk = { p: at, ready: true, anchor: document.createElement('div'), bubble: document.createElement('div') }
+    talk.anchor.className = 'dog-anchor'
+    talk.bubble.className = 'bubble'
+    talk.bubble.hidden = true
+    talk.bubble.setAttribute('aria-live', 'polite')
+    talk.anchor.append(talk.bubble)
+    overlay.append(talk.anchor)
+    const mine = (memory = { g, hit, at, hide: info.hide, eaters: [], talk })
+    if (line) talk.hideT = setTimeout(() => memory === mine && say(talk, line), reduced ? 0 : 1400) // 다가간 뒤에 말한다
+    for (const x of dogs) if (x.root.visible && x.p.angleTo(at) < 0.4) goTo(x, dirFrom(0.5, Math.atan2(at.z, at.x) + Math.PI), 0.5) // 장면 자리에 있던 아이는 비켜 준다
+    for (const d of dogs) if (info.hide.includes(d.id)) d.root.visible = false // 별 위를 걷던 아이는 장면 속으로
+    for (const { file, at: [x, y, z], eat } of info.models) loader.load(import.meta.env.BASE_URL + 'models/' + file, (m) => {
+      if (memory !== mine) return // 그새 치웠거나 다른 추억으로 바꿨다
+      soften(m.scene)
+      const [e0, e1] = ['eye0', 'eye1'].map((n) => m.scene.getObjectByName(n))
+      const ev = e1.position.clone().sub(e0.position)
+      m.scene.rotation.y = -Math.atan2(-ev.z, ev.x) // 옆으로 돌린 고개가 이쪽을 보게 몸을 돌린다
+      m.scene.scale.setScalar(0.2) // 별 위 강아지(0.3)와 같은 크기: 장면 묶음이 1.5배라서
+      m.scene.position.set(x, y, z)
+      if (eat) mine.eaters.push(m.scene.getObjectByName('head')) // 간식 먹느라 고개를 콕콕
+      g.add(m.scene)
+    }, undefined, (e) => console.error(e))
+    poke()
+    // 장면 앞으로 다가간다. 좁은 폰 화면에서는 깔개가 잘리지 않을 만큼만
+    const fwd = f.clone().addScaledVector(at, -f.dot(at)).normalize()
+    flyTo(at.clone().multiplyScalar(R + (info.lift || 0.28)).addScaledVector(fwd, 0.22), Math.max(2.8, 0.72 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)), 0.36) // 코코 얼굴 높이를 가운데로
+  }
+  // 카메라를 부드럽게 옮기기: 보는 곳(target)과 거리. 방향은 지금 보던 쪽 그대로, 높이만 살짝 내려다보게
+  let fly = null
+  function flyTo(target, dist, rise = 0.54) {
+    const f = camFlat()
+    fly = { target: target.clone(), pos: f.multiplyScalar(Math.sqrt(1 - rise * rise)).addScaledVector(UP, rise).multiplyScalar(dist).add(target) }
+    controls.minDistance = Math.min(5, dist) // 추억 장면은 평소보다 가까이 볼 수 있다
+    if (reduced) { controls.target.copy(fly.target); camera.position.copy(fly.pos); fly = null }
+  }
+
 
   // ── 누르기 / 쓰다듬기 ──
   const ray = new THREE.Raycaster()
@@ -772,7 +950,9 @@ export function createPlanet(canvas, overlay, opts) {
     const b = canvas.getBoundingClientRect()
     ndc.set(((x - b.left) / b.width) * 2 - 1, -((y - b.top) / b.height) * 2 + 1)
     ray.setFromCamera(ndc, camera)
-    return ray.intersectObjects(list, false)[0]
+    // 숨긴 소품(기일이 아닐 때의 케이크 등)은 누를 수 없게 건너뛴다
+    const shown = (o) => !o || (o.visible && shown(o.parent))
+    return ray.intersectObjects(list, false).find((h) => shown(h.object.parent))
   }
   let down = null
   const controls = new OrbitControls(camera, canvas)
@@ -781,17 +961,19 @@ export function createPlanet(canvas, overlay, opts) {
   controls.minDistance = 5 // 더 가까우면 폰처럼 좁은 화면에서 두 아이가 양옆으로 빠져나간다
   controls.enableDamping = true
   controls.rotateSpeed = 0.6
-  controls.minPolarAngle = 0.95
-  controls.maxPolarAngle = 1.45
+  controls.minPolarAngle = 0.6
+  controls.maxPolarAngle = 1.75 // 아래쪽까지 내려 강아지 얼굴을 옆에서도 볼 수 있게
   controls.autoRotate = !reduced
   controls.autoRotateSpeed = 0.6
   controls.addEventListener('start', poke)
+  controls.addEventListener('start', () => (fly = null)) // 손을 대면 자동 이동은 멈춘다
 
   const on = (type, fn, o) => canvas.addEventListener(type, fn, o)
   on('pointerdown', (e) => {
     if (down) { down = null; controls.enableRotate = true; return } // 두 번째 손가락: 쓰다듬기 대신 확대
     const h = hitAt(e.clientX, e.clientY)
     down = { x: e.clientX, y: e.clientY, at: e.timeStamp, moved: 0, u: h?.object.userData }
+    if (down.u?.kind === 'cake' && cake.visible) blowTimer = setTimeout(blowCandle, 450)
     if (down.u?.kind === 'dog') {
       controls.enableRotate = false // 돌리기만 막는다. 꺼 버리면 손가락이 강아지 위에서 시작한 확대도 막힌다
       canvas.setPointerCapture(e.pointerId)
@@ -804,17 +986,29 @@ export function createPlanet(canvas, overlay, opts) {
     down.y = e.clientY
     down.moved += dist
     if (down.u?.kind === 'dog' && down.moved > 10) petDog(down.u.dog, dist)
+    if (down.moved > 10) clearTimeout(blowTimer)
   })
+  let blowTimer = 0
+  function blowCandle() {
+    const lit = flames.filter((fl) => fl.visible)
+    if (!lit.length) return
+    lit[0].visible = false
+    if (lit.length > 1) return opts.onToast(`후— 하나 껐어. 남은 촛불 ${lit.length - 1}개`)
+    for (const d of dogs) hearts(d, 6)
+    opts.onToast('다 껐다! 동이랑 코코한테 마음이 닿았을 거야')
+  }
   const up = (e) => {
+    clearTimeout(blowTimer)
     controls.enableRotate = true
     const u = down?.u
     if (e.type === 'pointerup' && u && down.moved < 10 && e.timeStamp - down.at < 500) {
       poke()
-      if (u.kind === 'dog') say(u.dog, opts.pickLine(u.dog.id))
-      else if (u.kind === 'dig') digAt(u)
+      if (u.kind === 'dog') faceCamera(u.dog, say(u.dog, opts.pickLine(u.dog.id)))
       else if (u.kind === 'mail') opts.onGoto('letters')
       else if (u.kind === 'flower') opts.onFlower(u.entry)
       else if (u.kind === 'chest') opts.onChest()
+      else if (u.kind === 'memory') opts.onMemory()
+      else if (u.kind === 'cake' && cake.visible && flames.some((fl) => fl.visible)) opts.onToast('케이크를 꾹 누르면 촛불을 하나씩 불어서 꺼')
       else if (u.kind === 'paw') { pawPulse = 2; pawMat.opacity = 1; opts.onPaw() }
     }
     down = null
@@ -830,15 +1024,23 @@ export function createPlanet(canvas, overlay, opts) {
     ground.material.color.set(s.ground)
     for (let i = 0; i < GRASS; i++) grass.setColorAt(i, tint.set(s.grass[i % 5]))
     grass.instanceColor.needsUpdate = true
-    skyTo.set(SKY[look.time])
+    skyTo.set(look.mode === 'memorial' && look.time !== 'night' ? '#c4b2e2' : SKY[look.time]) // 기일엔 포근한 보랏빛
     if (reduced) scene.background.copy(skyTo)
     sun.intensity = SUN[look.time] * 1.76
     hemi.intensity = SUN[look.time] * 1.36
     grass.material.color.setScalar(SUN[look.time] / SUN.day)
     stars.material.opacity = STARS[look.time]
-    balloons.visible = cake.visible = look.mode === 'birthday'
+    const was = cake.visible
+    balloons.visible = cake.visible = look.mode === 'birthday' || look.mode === 'memorial'
+    if (cake.visible && !was) for (const fl of flames) fl.visible = true // 다시 켤 때마다 촛불도 새로
+    garland.visible = offerings.visible = look.mode === 'memorial'
+    if (look.mode === 'memorial' && !bridge.children.length) buildBridge()
+    bridge.visible = look.mode === 'memorial'
     if (next.mode === 'birthday' && !reduced) { firework(); firework(); nextFire = t + 0.5 }
     lanterns.visible = look.mode === 'memorial'
+    drops.visible = !!look.weather
+    if (look.weather === 'snow') { dropMat.color.set('#ffffff'); dropMat.size = 0.07; dropMat.opacity = 0.9 }
+    else { dropMat.color.set('#6f8fc4'); dropMat.size = 0.05; dropMat.opacity = 0.85 }
     leafMat.color.set(s.tree)
     glow.material.opacity = look.time === 'night' ? 0.35 : 0.6
     dress()
@@ -860,6 +1062,7 @@ export function createPlanet(canvas, overlay, opts) {
     camera.position.copy(controls.target).add(_a)
   }
   const home = V(), back = V()
+  let wasZoomed = false
   const ro = new ResizeObserver(fit)
   ro.observe(canvas)
   fit()
@@ -871,20 +1074,42 @@ export function createPlanet(canvas, overlay, opts) {
     last = ms
     t += dt
     // 확대해 있으면 저절로 돌지 않고, 끝까지 물러나면 가리켰던 곳으로 비켜 간 행성을 다시 가운데로 데려온다
+    if (fly) {
+      const k = Math.min(1, dt * 3.5)
+      controls.target.lerp(fly.target, k)
+      camera.position.lerp(fly.pos, k)
+      if (camera.position.distanceToSquared(fly.pos) < 1e-4) { // 끝은 정확히 맞춘다 (물러날 때 '확대 중'으로 남지 않게)
+        controls.target.copy(fly.target)
+        camera.position.copy(fly.pos)
+        fly = null
+      }
+    } else if (!memory) controls.minDistance = 5
     const zoomed = camera.position.distanceTo(controls.target) < controls.maxDistance - 0.01
     if (!zoomed && controls.target.distanceToSquared(home) > 1e-6) {
       back.subVectors(home, controls.target).multiplyScalar(reduced ? 1 : Math.min(1, dt * 4))
       controls.target.add(back)
       camera.position.add(back)
     }
+    if (zoomed && !fly && !memory) { // 다가갈수록 보는 곳을 별 윗면(애기들이 노는 곳) 높이로 올려서, 애기들이 화면 위로 쏠리지 않게
+      const k = (controls.maxDistance - camera.position.distanceTo(controls.target)) / (controls.maxDistance - controls.minDistance)
+      const dy = (THREE.MathUtils.lerp(home.y, R * 0.8, Math.min(1, k * 1.4)) - controls.target.y) * (reduced ? 1 : Math.min(1, dt * 6))
+      controls.target.y += dy
+      camera.position.y += dy
+    }
+    if (zoomed !== wasZoomed) opts.onZoom?.((wasZoomed = zoomed))
     if (zoomed) controls.autoRotate = false
     else if (!reduced && !controls.autoRotate && !activity && !down && t > resumeAt) controls.autoRotate = true
     controls.update()
     camera.updateMatrixWorld()
     scene.background.lerp(skyTo, Math.min(1, dt * 3))
 
+    for (const g of [...flowers.children, ...offerings.children]) {
+      const to = g.userData.size, now = g.scale.x
+      if (now < to) g.scale.setScalar(Math.min(to, now + dt * (0.15 + now * 1.6)))
+    }
     if (dogs.every((d) => d.ready)) {
-      for (const d of dogs) { updateDog(d, dt); d.wear.star.rotation.y += dt * 2 }
+      for (const d of dogs) updateDog(d, dt)
+      memory?.eaters.forEach((h, i) => (h.rotation.x = reduced ? 0.3 : 0.3 + Math.max(0, Math.sin(t * 5 + i * 2)) * 0.35))
       const [a, b] = dogs // 둘이 겹치지 않게 한가한 쪽을 살짝 민다
       if (a.p.angleTo(b.p) < 0.24) {
         const m = !b.until && !b.belly ? b : !a.until && !a.belly ? a : null
@@ -898,13 +1123,6 @@ export function createPlanet(canvas, overlay, opts) {
       orient(bone, boneDir, downhill(boneDir), 0.03 + Math.max(0, boneFall) * 3)
       if (boneFall <= 0) landSnack()
     }
-    for (let i = bits.length - 1; i >= 0; i--) {
-      const b = bits[i]
-      b.v.addScaledVector(_a.copy(b.m.position).normalize(), -5 * dt)
-      b.m.position.addScaledVector(b.v, dt)
-      b.m.scale.setScalar(Math.max(0.01, b.life / 0.7))
-      if ((b.life -= dt) <= 0) { scene.remove(b.m); bits.splice(i, 1) }
-    }
     for (let i = sparks.length - 1; i >= 0; i--) {
       const k = sparks[i]
       k.v.multiplyScalar(1 - dt * 1.4)
@@ -912,10 +1130,6 @@ export function createPlanet(canvas, overlay, opts) {
       k.m.position.addScaledVector(k.v, dt)
       k.m.scale.setScalar(Math.max(0.01, k.life / 1.3))
       if ((k.life -= dt) <= 0) { scene.remove(k.m); sparks.splice(i, 1) }
-    }
-    for (const s of sparkles.children) {
-      s.userData.gem.rotation.y += dt * 2.5
-      s.userData.gem.scale.setScalar(1 + Math.sin(t * 5 + s.userData.i) * 0.3)
     }
     if (pawPulse > 0) {
       pawPulse -= dt
@@ -928,11 +1142,16 @@ export function createPlanet(canvas, overlay, opts) {
       lanterns.rotation.y += dt * 0.04
       lanterns.position.y = Math.sin(t * 0.5) * 0.12
       clouds.rotation.y -= dt * 0.02
+      if (drops.visible) {
+        const fall = dt * (look.weather === 'snow' ? 0.4 : 3)
+        for (let i = 0; i < DROPS; i++) if ((dropR[i] -= fall) < R) dropR[i] += 3
+        placeDrops()
+      }
     }
 
     // 이름표·말풍선을 강아지 머리 위에, 화면 밖으로 안 나가게
     const camDir = _b.copy(camera.position).normalize()
-    for (const d of dogs) {
+    for (const d of memory ? [...dogs, memory.talk] : dogs) {
       const seen = d.ready && d.p.dot(camDir) > 0.1
       d.anchor.style.visibility = seen ? 'visible' : 'hidden'
       if (!seen) continue
@@ -947,7 +1166,7 @@ export function createPlanet(canvas, overlay, opts) {
   io.observe(canvas)
 
   return {
-    setLook, setSparkles, setLetters, setLanterns, setWorn, dropSnack, throwBall,
+    setLook, setLetters, setLanterns, setOfferings, showMemory, dropSnack, throwBall,
     say: (id, text) => say(dogs.find((d) => d.id === id), text),
     dispose() {
       io.disconnect()

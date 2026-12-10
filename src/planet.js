@@ -226,6 +226,39 @@ export function createPlanet(canvas, overlay, opts) {
   glow.scale.setScalar(7.4)
   scene.add(clouds, glow)
 
+  // ── 나비: 동이는 흰나비, 코코는 노랑나비. 늘 별 위를 팔랑팔랑 날아다닌다 ──
+  const butterflies = [['#ffffff', 0], ['#ffe27a', 3]].map(([color, seed]) => {
+    const b = new THREE.Group()
+    const wingMat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.05, 2, 6).rotateX(Math.PI / 2), L('#4a3b33'))
+    b.add(body)
+    b.userData = { seed, wings: [1, -1].map((s) => {
+      const pivot = new THREE.Group() // 몸통(z축)을 경첩으로 날개가 접혔다 펴진다
+      for (const [r, x, z] of [[0.05, 0.045, 0.02], [0.034, 0.035, -0.03]]) { // 앞날개·뒷날개
+        const w = new THREE.Mesh(new THREE.CircleGeometry(r, 14).rotateX(-Math.PI / 2), wingMat)
+        w.position.set(x * s, 0, z)
+        pivot.add(w)
+      }
+      b.add(pivot)
+      return pivot
+    }) }
+    b.scale.setScalar(1.5)
+    scene.add(b)
+    return b
+  })
+  const flyAt = (sec, seed) => dirFrom(0.75 + Math.sin(sec * 0.21 + seed) * 0.45, sec * 0.12 + seed + Math.sin(sec * 0.17 + seed) * 0.8)
+    .multiplyScalar(R + 0.45 + Math.sin(sec * 0.9 + seed) * 0.12 + Math.sin(sec * 7 + seed) * 0.02)
+  const moveButterflies = (sec) => {
+    for (const b of butterflies) {
+      const { seed, wings } = b.userData
+      b.position.copy(flyAt(sec, seed))
+      b.up.copy(b.position).normalize()
+      b.lookAt(flyAt(sec + 0.1, seed))
+      wings.forEach((w, i) => (w.rotation.z = (i ? -1 : 1) * Math.sin(sec * 14 + seed) * 0.9))
+    }
+  }
+  moveButterflies(0)
+
   // ── 하늘: 별, 발바닥 별자리 ──
   const starPos = new Float32Array(360 * 3)
   for (let i = 0; i < 360; i++) V().randomDirection().multiplyScalar(60).toArray(starPos, i * 3)
@@ -1142,6 +1175,7 @@ export function createPlanet(canvas, overlay, opts) {
       lanterns.rotation.y += dt * 0.04
       lanterns.position.y = Math.sin(t * 0.5) * 0.12
       clouds.rotation.y -= dt * 0.02
+      moveButterflies(t)
       if (drops.visible) {
         const fall = dt * (look.weather === 'snow' ? 0.4 : 3)
         for (let i = 0; i < DROPS; i++) if ((dropR[i] -= fall) < R) dropR[i] += 3

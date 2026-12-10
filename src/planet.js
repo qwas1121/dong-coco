@@ -227,12 +227,13 @@ export function createPlanet(canvas, overlay, opts) {
   scene.add(clouds, glow)
 
   // ── 나비: 동이는 흰나비, 코코는 노랑나비. 늘 별 위를 팔랑팔랑 날아다닌다 ──
-  const butterflies = [['#ffffff', 0], ['#ffe27a', 3]].map(([color, seed]) => {
+  const butterflies = [['#ffffff', 0, '흰나비'], ['#ffe27a', 3, '노랑나비']].map(([color, seed, name]) => {
     const b = new THREE.Group()
+    b.add(hitBall(0.2, { kind: 'butterfly', b }))
     const wingMat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.05, 2, 6).rotateX(Math.PI / 2), L('#4a3b33'))
     b.add(body)
-    b.userData = { seed, wings: [1, -1].map((s) => {
+    b.userData = { seed, name, dir: V(), wings: [1, -1].map((s) => {
       const pivot = new THREE.Group() // 몸통(z축)을 경첩으로 날개가 접혔다 펴진다
       for (const [r, x, z] of [[0.05, 0.045, 0.02], [0.034, 0.035, -0.03]]) { // 앞날개·뒷날개
         const w = new THREE.Mesh(new THREE.CircleGeometry(r, 14).rotateX(-Math.PI / 2), wingMat)
@@ -250,8 +251,9 @@ export function createPlanet(canvas, overlay, opts) {
     .multiplyScalar(R + 0.45 + Math.sin(sec * 0.9 + seed) * 0.12 + Math.sin(sec * 7 + seed) * 0.02)
   const moveButterflies = (sec) => {
     for (const b of butterflies) {
-      const { seed, wings } = b.userData
+      const { seed, wings, dir } = b.userData
       b.position.copy(flyAt(sec, seed))
+      dir.copy(b.position).normalize() // 나비 바로 아래 땅 (쫓아갈 때 목표)
       b.up.copy(b.position).normalize()
       b.lookAt(flyAt(sec + 0.1, seed))
       wings.forEach((w, i) => (w.rotation.z = (i ? -1 : 1) * Math.sin(sec * 14 + seed) * 0.9))
@@ -548,6 +550,7 @@ export function createPlanet(canvas, overlay, opts) {
       // 모델 안의 뼈 (회전축이 모델 축과 같아서 rotation.x·z 를 그대로 쓴다)
       const bone = (n) => model.getObjectByName(n)
       d.parts = Object.fromEntries(['body', 'head', 'tail', 'leg0', 'leg1', 'leg2', 'leg3'].map((k) => [k, bone(k)]))
+      d.yaw0 = d.parts.head.rotation.y // 두리번거릴 때 돌아올 원래 고개 방향
       d.eyes = [bone('eye0'), bone('eye1')] // 쓰다듬으면 위아래로 납작하게 눌러 눈을 감는다
       const ev = d.eyes[1].position.clone().sub(d.eyes[0].position)
       d.faceYaw = Math.atan2(-ev.z, ev.x) // 원래 모델이 고개를 옆으로 돌리고 있는 각 (눈 두 개를 잇는 선으로)
@@ -659,15 +662,27 @@ export function createPlanet(canvas, overlay, opts) {
     ;[sw, -sw, -sw, sw].forEach((x, i) => {
       P['leg' + i].rotation.x = d.belly ? Math.sin(t * 9 + i * 1.7) * 0.5 : x // 배 보이면 꼼지락
     })
-    P.tail.rotation.z = Math.sin(t * (happy ? 24 : moving ? 11 : 6) + d.seed) * (happy ? 0.5 : 0.28)
-    if (t > d.tiltAt) { // 가끔 고개 갸웃
-      d.headTilt = Math.random() < 0.5 ? 0 : (Math.random() - 0.5) * 0.6
+    const still = !moving && !happy && d.anim === 'idle' && !d.face // 말 거는 중엔 얼굴을 이쪽으로 둔다
+    const near = still && butterflies.some((b) => d.p.angleTo(b.userData.dir) < 0.35) // 나비가 머리 위로 지나가면 올려다본다
+    P.tail.rotation.z = Math.sin(t * (happy ? 24 : near ? 16 : moving ? 11 : 6) + d.seed) * (happy ? 0.5 : 0.28)
+    if (t > d.tiltAt) { // 가만히 있을 땐 가끔 갸웃하거나, 두리번거리거나, 땅 냄새를 맡는다
+      const r = Math.random()
+      d.mood = r < 0.3 ? 'tilt' : r < 0.6 ? 'look' : r < 0.8 ? 'sniff' : ''
+      d.headTilt = (Math.random() - 0.5) * 0.6
+      d.headYaw = (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.4)
       d.tiltAt = t + 2 + Math.random() * 3
     }
-    P.head.rotation.z = damp(P.head.rotation.z, moving ? 0 : d.headTilt, dt, 5)
-    P.head.rotation.x = damp(P.head.rotation.x, d.anim === 'eat' ? 0.55 + Math.sin(t * 16) * 0.12 : 0, dt, 12)
+    const mood = still && !near ? d.mood : ''
+    d.hz = damp(d.hz ?? 0, mood === 'tilt' ? d.headTilt : 0, dt, 5)
+    d.hy = damp(d.hy ?? d.yaw0, d.yaw0 + (mood === 'look' ? d.headYaw : 0), dt, 4)
+    d.hx = damp(d.hx ?? 0, d.anim === 'eat' ? 0.55 + Math.sin(t * 16) * 0.12 : near ? -0.45 : mood === 'sniff' ? 0.45 + Math.sin(t * 22) * 0.05 : 0, dt, 12)
+    d.walk = damp(d.walk ?? 0, moving ? 1 : 0, dt, 6) // 걸을 땐 발걸음 따라 고개가 끄덕이고 살랑인다
+    P.head.rotation.z = d.hz + Math.sin(d.phase) * 0.07 * d.walk
+    P.head.rotation.y = d.hy + Math.sin(d.phase + 0.6) * 0.12 * d.walk
+    P.head.rotation.x = d.hx + Math.sin(d.phase * 2) * 0.08 * d.walk
     d.tilt.rotation.z = damp(d.tilt.rotation.z, d.belly ? 1.75 : 0, dt, 6)
-    d.tilt.position.y = damp(d.tilt.position.y, d.belly ? 0.15 : moving ? Math.abs(Math.sin(d.phase)) * 0.04 : 0, dt, 14)
+    const hop = activity === 'chase' ? 0.1 : 0.04 // 나비 쫓을 땐 깡총깡총
+    d.tilt.position.y = damp(d.tilt.position.y, d.belly ? 0.15 : moving ? Math.abs(Math.sin(d.phase)) * hop : 0, dt, 14)
     for (const e of d.eyes) e.scale.y = damp(e.scale.y, happy ? 0.12 : 1, dt, 16)
   }
 
@@ -799,6 +814,23 @@ export function createPlanet(canvas, overlay, opts) {
       ball.state = 'none'
     }
     ball.mesh.position.copy(ball.pos)
+  }
+
+  // ── 나비 쫓기: 누른 나비를 둘이 몇 초 동안 쫓아다니다 놓친다 ──
+  let chaseEnd = 0
+  function chase(b) {
+    if (activity) return busy()
+    poke()
+    activity = 'chase'
+    chaseEnd = t + 5
+    for (const d of dogs) goTo(d, b.userData.dir, 0.9, null, -1) // 나비 밑을 계속 쫓는다
+    opts.onToast(`동이랑 코코가 ${b.userData.name}를 쫓아가!`)
+  }
+  function endChase() {
+    dogs.forEach(stop)
+    dogs.forEach((d) => hearts(d))
+    activity = null
+    opts.onToast('나비가 너무 빨라서 놓쳤어, 히히')
   }
 
   // ── 땅 파기 ──
@@ -1037,6 +1069,7 @@ export function createPlanet(canvas, overlay, opts) {
     if (e.type === 'pointerup' && u && down.moved < 10 && e.timeStamp - down.at < 500) {
       poke()
       if (u.kind === 'dog') faceCamera(u.dog, say(u.dog, opts.pickLine(u.dog.id)))
+      else if (u.kind === 'butterfly') chase(u.b)
       else if (u.kind === 'mail') opts.onGoto('letters')
       else if (u.kind === 'flower') opts.onFlower(u.entry)
       else if (u.kind === 'chest') opts.onChest()
@@ -1150,6 +1183,7 @@ export function createPlanet(canvas, overlay, opts) {
         if (m) m.p.addScaledVector(_a.copy(m.p).sub(o.p).add(_b.set(1e-4, 0, 0)).normalize(), dt * 0.4).normalize()
       }
       updateBall(dt)
+      if (activity === 'chase' && t > chaseEnd) endChase()
     }
     if (boneFall > 0) {
       boneFall -= dt

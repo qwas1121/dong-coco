@@ -200,7 +200,9 @@ function grab(e, icon) {
   e.currentTarget.setPointerCapture(e.pointerId)
   Object.assign(ghost, { show: true, x: e.clientX, y: e.clientY, icon })
   samples = [[e.clientX, e.clientY, e.timeStamp]]
+  grabAt = [e.clientX, e.clientY]
 }
+let grabAt = [0, 0]
 function drag(e) {
   if (!ghost.show) return
   ghost.x = e.clientX
@@ -211,6 +213,11 @@ function drag(e) {
 function release(e, kind) {
   if (!ghost.show) return
   ghost.show = false
+  if (Math.hypot(e.clientX - grabAt[0], e.clientY - grabAt[1]) < 12) { // 톡 누르기만 하면 알아서 놓고 던진다
+    if (kind === 'snack') planet.dropSnack() && mode.value === 'memorial' && favoriteSnack()
+    else planet.throwBall((Math.random() - 0.5) * 1.2, -(0.8 + Math.random() * 0.8))
+    return
+  }
   if (kind === 'snack') {
     if (!planet.dropSnack(e.clientX, e.clientY)) notify('간식을 꾹 눌러서 별 위에 놓아줘!')
     else if (mode.value === 'memorial') favoriteSnack()
@@ -398,7 +405,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-else>
         <button class="hold" @pointerdown="grab($event, '🦴')" @pointermove="drag" @pointerup="release($event, 'snack')" @pointercancel="ghost.show = false" @click="keySnack">
-          <span class="ico" aria-hidden="true">🦴</span>{{ mode === 'memorial' ? '좋아하던 간식' : '끌어서 간식' }}
+          <span class="ico" aria-hidden="true">🦴</span>{{ mode === 'memorial' ? '좋아하던 간식' : '간식 주기' }}
         </button>
         <button v-if="mode === 'memorial'" @click="together = true"><span class="ico" aria-hidden="true">🌈</span>함께하기</button>
         <button v-else class="hold" @pointerdown="grab($event, '🎾')" @pointermove="drag" @pointerup="release($event, 'ball')" @pointercancel="ghost.show = false" @click="keyBall">

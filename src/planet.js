@@ -234,6 +234,20 @@ export function createPlanet(canvas, overlay, opts) {
       mesh(ball8, coal, -0.04, 0.42, 0.095, 0.015), mesh(ball8, coal, 0.04, 0.42, 0.095, 0.015))
   })
   tree.visible = snowman.visible = false
+  // 트리·눈사람은 지나갈 수 없다: 안으로 들어온 점은 가장자리로 밀어낸다 (반지름은 별 중심에서 본 각)
+  const blocks = [[tree, 0.3], [snowman, 0.17]]
+  const _goal = V()
+  function keepOut(p) {
+    for (const [o, r] of blocks) {
+      if (!o.visible) continue
+      const c = V().copy(o.position).normalize(), cos = p.dot(c)
+      if (cos <= Math.cos(r)) continue
+      const away = p.clone().addScaledVector(c, -cos)
+      if (away.lengthSq() < 1e-8) away.crossVectors(c, UP)
+      p.copy(c).multiplyScalar(Math.cos(r)).addScaledVector(away.normalize(), Math.sin(r))
+    }
+    return p
+  }
 
   // 나무: 편지가 나무로 피면 만든다. 계절마다 잎 색이 바뀐다
   const leafMat = L('#8fd17a'), trunkMat = L('#a58a7a')
@@ -777,12 +791,12 @@ export function createPlanet(canvas, overlay, opts) {
   function roam(d) {
     const lead = dogs[0]
     if (d !== lead && d.p.angleTo(lead.p) > 0.45) { // 코코는 동이가 멀어지면 따라간다
-      goTo(d, V().randomDirection().multiplyScalar(0.3).add(lead.p).normalize(), 0.5, null, 0.12)
+      goTo(d, keepOut(V().randomDirection().multiplyScalar(0.3).add(lead.p).normalize()), 0.5, null, 0.12)
     } else {
       let to
       do to = dirFrom(0.08 + Math.random() * 0.7, Math.random() * 6.28)
       while (memory && to.angleTo(memory.at) < 0.4) // 펼쳐 둔 추억 장면 안으로는 들어가지 않는다
-      goTo(d, to, 0.22)
+      goTo(d, keepOut(to), 0.22)
     }
   }
 
@@ -801,14 +815,15 @@ export function createPlanet(canvas, overlay, opts) {
           f?.()
         }
       } else if (d.target) {
-        if (d.p.angleTo(d.target) < d.reach) {
+        const goal = keepOut(_goal.copy(d.target)) // 트리 안쪽을 가리켜도 그 가장자리까지만 간다
+        if (d.p.angleTo(goal) < d.reach) {
           const f = d.onArrive
           Object.assign(d, { target: null, onArrive: null, idleUntil: t + 1 + Math.random() * 3, face: null })
           f?.()
         } else {
-          _c.copy(d.target).addScaledVector(d.p, -d.target.dot(d.p))
+          _c.copy(goal).addScaledVector(d.p, -goal.dot(d.p))
           if (_c.lengthSq() > 1e-6) d.h.lerp(_c.normalize(), Math.min(1, dt * 7))
-          d.p.addScaledVector(d.h, d.speed * dt).normalize()
+          keepOut(d.p.addScaledVector(d.h, d.speed * dt).normalize())
           moving = true
         }
       } else if (!activity && t > d.idleUntil) roam(d)
@@ -869,7 +884,7 @@ export function createPlanet(canvas, overlay, opts) {
   // ── 간식 ──
   const bone = new THREE.Group()
   {
-    const m = L('#fffaf0')
+    const m = L('#e3b27a') // 눈밭에서도 보이게 노릇한 과자색
     const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.1, 3, 8), m)
     bar.rotation.z = Math.PI / 2
     bone.add(bar)
@@ -880,6 +895,7 @@ export function createPlanet(canvas, overlay, opts) {
       bone.add(k)
     }
   }
+  bone.scale.setScalar(1.4)
   let boneFall = 0
   const boneDir = V()
   function dropSnack(x, y) {
@@ -896,7 +912,7 @@ export function createPlanet(canvas, overlay, opts) {
   }
   function snackAt(d) {
     activity = 'snack'
-    boneDir.copy(d)
+    keepOut(boneDir.copy(d)) // 트리 밑 선물에서 나온 간식도 강아지가 닿는 곳에 떨어진다
     boneFall = 0.6
     scene.add(bone)
   }
@@ -937,7 +953,7 @@ export function createPlanet(canvas, overlay, opts) {
 
   // ── 공 ──
   const BR = 0.07, GM = 32 // 중력 = GM / r² (표면에서 8)
-  const ball = { mesh: new THREE.Mesh(ball8, L('#f3c3d0')), pos: V(), vel: V(), dir: V(), state: 'none', t0: 0, holder: null }
+  const ball = { mesh: new THREE.Mesh(ball8, L('#ec6f98')), pos: V(), vel: V(), dir: V(), state: 'none', t0: 0, holder: null }
   ball.mesh.scale.setScalar(BR)
   function endBall(msg) {
     scene.remove(ball.mesh)
@@ -1214,7 +1230,7 @@ export function createPlanet(canvas, overlay, opts) {
     const eye = fly ? fly.pos : camera.position
     dogs.forEach((d, i) => {
       stop(d)
-      d.p.copy(at).addScaledVector(side, i ? 0.11 : -0.11).normalize()
+      keepOut(d.p.copy(at).addScaledVector(side, i ? 0.11 : -0.11).normalize())
       const c = eye.clone().addScaledVector(d.p, -R)
       c.addScaledVector(d.p, -c.dot(d.p)).normalize()
       d.face = c.applyAxisAngle(d.p, -d.faceYaw)

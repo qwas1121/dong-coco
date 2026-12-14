@@ -2,7 +2,7 @@
 import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { createPlanet } from './planet.js'
 import { store } from './store.js'
-import { list, add, chat, shared } from './db.js'
+import { list, add, chat, shared, shotList, addShot } from './db.js'
 import { today, autoSeason, autoTime, whoIsCalled, familyTitle, seasonSpan, weatherOf, linePool } from './logic.js'
 import { musicBox } from './musicbox.js'
 import { DOGS, MEMORIES, PHOTOS, VIDEOS, LINES } from './config.js'
@@ -99,11 +99,26 @@ function onPaw() {
 // 아직 사진이 없으면 강아지별에서 찍어 둔 예시 사진(public/photos/sample-*.webp)을 보여준다
 const SAMPLE = [[2, '강아지별', '우리 별'], [2, '강아지별', '눈 온 밤'], [5, '산책', '벚나무 아래'], [9, '산책', '동이'], [9, '산책', '코코'], [9, '생일', '생일 축하해'], [14, '산책', '나란히 하늘 보기'], [20, '집', '집 앞에서'], [27, '집', '첫눈']]
   .map(([d, folder, caption], i) => ({ src: `photos/sample-${i + 1}.webp`, date: day.slice(0, 8) + String(d).padStart(2, '0'), folder, caption }))
-const photos = [...(PHOTOS.length ? PHOTOS : SAMPLE)].sort((a, b) => (a.date || '').localeCompare(b.date || ''))
-const group = (key) => photos.reduce((g, p) => (p[key] && (g[p[key]] ||= []).push(p), g), {})
-const byDay = group('date'), folders = group('folder')
+const shots = ref([]) // 별에서 찍은 사진
+const photos = computed(() => [...(PHOTOS.length ? PHOTOS : SAMPLE), ...shots.value.map((s) => ({ src: s.src, date: s.name.slice(0, 10), folder: '강아지별', caption: '별에서 찍은 사진' }))]
+  .sort((a, b) => (a.date || '').localeCompare(b.date || '')))
+const group = (key) => photos.value.reduce((g, p) => (p[key] && (g[p[key]] ||= []).push(p), g), {})
+const byDay = computed(() => group('date')), folders = computed(() => group('folder'))
+const snapping = ref(false)
+async function takeShot() {
+  if (snapping.value) return
+  snapping.value = true
+  try {
+    shots.value.push(await addShot(`${day}_${Date.now()}.jpg`, await planet.snap()))
+    notify('찰칵! 사진첩에 올렸어')
+  } catch {
+    notify('사진을 올리지 못했어. 잠시 뒤에 다시 해줘')
+  } finally {
+    snapping.value = false
+  }
+}
 const photoView = ref('all') // all | date | folder
-const lastDate = photos.findLast((p) => p.date)?.date || day
+const lastDate = photos.value.findLast((p) => p.date)?.date || day
 const month = reactive({ y: +lastDate.slice(0, 4), m: +lastDate.slice(5, 7) }) // 달력에 보이는 달
 const dayPick = ref(lastDate)
 const folderPick = ref(null)
@@ -118,10 +133,10 @@ const cells = computed(() => {
   const days = new Date(month.y, month.m, 0).getDate()
   return [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => {
     const date = `${month.y}-${String(month.m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`
-    return { d: i + 1, date, photos: byDay[date] || [] }
+    return { d: i + 1, date, photos: byDay.value[date] || [] }
   })]
 })
-const shown = computed(() => photoView.value === 'all' ? photos : photoView.value === 'date' ? byDay[dayPick.value] || [] : folders[folderPick.value] || [])
+const shown = computed(() => photoView.value === 'all' ? photos.value : photoView.value === 'date' ? byDay.value[dayPick.value] || [] : folders.value[folderPick.value] || [])
 // 크게 보기: 지금 보이는 목록 안에서 앞뒤로 넘긴다
 const openPhoto = (p) => p.src && (modal.value = { type: 'photo', i: shown.value.indexOf(p) })
 const album = computed(() => modal.value?.list || shown.value) // 추억 사진을 열었으면 그 추억 안에서만 넘긴다
@@ -278,6 +293,7 @@ onMounted(async () => {
   })
   planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value })
   readWeather()
+  shotList().then((s) => (shots.value = s), () => {}) // 사진 저장소를 아직 안 만들었으면 예전처럼 둔다
   try {
     entries.value = await list()
     // 이름을 아는 사람은 하루 한 번 '다녀간 사람'에 남긴다
@@ -352,6 +368,7 @@ onBeforeUnmount(() => {
         </button>
         <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
         <button @click="openChest"><span class="ico" aria-hidden="true">🧺</span>추억</button>
+        <button :disabled="snapping" @click="takeShot"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
         <button v-if="xmas" :aria-pressed="caroling" @click="caroling = carol.toggle()"><span class="ico" aria-hidden="true">🔔</span>캐럴</button>
         <button :aria-pressed="xmas" @click="xmas = !xmas"><span class="ico" aria-hidden="true">🎄</span>크리스마스</button>
         <button :aria-pressed="mode === 'memorial'" @click="toggleMode('memorial')"><span class="ico" aria-hidden="true">🕯️</span>기일 모드</button>

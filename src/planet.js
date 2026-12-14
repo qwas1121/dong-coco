@@ -1333,6 +1333,15 @@ export function createPlanet(canvas, overlay, opts) {
   io.observe(canvas)
 
   return {
+    // 지금 별 모습을 사진(jpeg)으로. 그린 직후 바로 옮겨 담아야 그림이 남아 있다
+    snap(w = 1200) {
+      renderer.render(scene, camera)
+      const c = document.createElement('canvas'), k = Math.min(1, w / canvas.width)
+      c.width = Math.round(canvas.width * k)
+      c.height = Math.round(canvas.height * k)
+      c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height)
+      return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85))
+    },
     setLook, setLetters, setLanterns, setOfferings, showMemory, dropSnack, throwBall,
     say: (id, text) => say(dogs.find((d) => d.id === id), text),
     dispose() {

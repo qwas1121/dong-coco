@@ -67,7 +67,7 @@ const touched = ref(false)
 addEventListener('pointerdown', () => (touched.value = true), { once: true })
 addEventListener('keydown', () => (touched.value = true), { once: true })
 let caroling = false
-watch(() => xmas.value && !store.mute && mode.value !== 'memorial' && touched.value, (on) => {
+watch(() => xmas.value && !store.mute && mode.value !== 'memorial' && touched.value && page.value === 'star', (on) => {
   if (on !== caroling) caroling = carol.toggle()
 })
 const leadId = Object.keys(DOGS).find((id) => DOGS[id].memorial === mmdd) || null

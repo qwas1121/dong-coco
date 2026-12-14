@@ -409,7 +409,7 @@ onBeforeUnmount(() => {
         <button @click="startShoot"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
         <button :aria-expanded="modeOpen" aria-controls="mode-panel" @click="modeOpen = !modeOpen"><span class="ico" aria-hidden="true">✨</span>모드</button>
         <div v-if="modeOpen" id="mode-panel" class="mode-panel">
-          <button role="switch" :aria-checked="!!store.baby" @click="store.baby = !store.baby"><span aria-hidden="true">🍼</span>아기 때 모습<i class="sw"></i></button>
+          <button role="switch" :aria-checked="!!store.baby" @click="store.baby = !store.baby"><span aria-hidden="true">🧸</span>뽀짝 모드<i class="sw"></i></button>
           <button role="switch" :aria-checked="xmas" @click="xmas = !xmas"><span aria-hidden="true">🎄</span>크리스마스<i class="sw"></i></button>
           <button role="switch" :aria-checked="mode === 'memorial'" @click="toggleMode('memorial'); modeOpen = false"><span aria-hidden="true">🕯️</span>기일 모드<i class="sw"></i></button>
         </div>

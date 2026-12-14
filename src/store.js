@@ -11,7 +11,7 @@ export const store = reactive({
   visits: [], // 출석한 날짜
   name: '', // 편지에 쓴 이름
   star: false, // 별자리 찾음
-  baby: false, // 동이·코코를 아기 때(처음 만든) 모습으로
+  baby: false, // 뽀짝 모드: 동이·코코를 처음 만든 동글동글한 모습으로
   mute: false, // 캐럴 음소거
   xmas: null, // 크리스마스 모드: null 이면 아직 안 건드림
   ...saved,

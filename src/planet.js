@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { hash01 } from './logic.js'
 
@@ -607,7 +608,7 @@ export function createPlanet(canvas, overlay, opts) {
 
     return d
   })
-  // 아기 때 모델(처음 버전)은 부위별 조각이라, 지금 모델과 같은 이름의 관절로 묶어 준다
+  // 뽀짝 모델(처음 버전)은 부위별 조각이라, 지금 모델과 같은 이름의 관절로 묶어 준다
   const PIVOT = {
     body: [0, 0.64, -0.1], head: [0, 1.15, 0.1], tail: [0.19, 0.8, -0.7],
     leg0: [-0.29, 0.6, 0.13], leg1: [0.29, 0.6, 0.13], leg2: [-0.32, 0.6, -0.58], leg3: [0.32, 0.6, -0.58],
@@ -641,16 +642,45 @@ export function createPlanet(canvas, overlay, opts) {
     hat.position.set(0.05, 0.7, 0.05)
     parts.head.add(hat)
   }
+  // 뽀짝 코코의 김장 조끼: 몸통과 가슴을 노란 솜조끼로 감싼다
+  function addVest(model) {
+    const mat = L('#fff')
+    mat.color.setRGB(0.96, 0.76, 0.3) // coco-vest.glb 조끼와 같은 색
+    for (const n of ['Body', 'Chest']) {
+      const part = model.getObjectByName(n)
+      const v = new THREE.Mesh(part.geometry, mat)
+      v.position.copy(part.position)
+      v.quaternion.copy(part.quaternion)
+      v.scale.copy(part.scale).multiplyScalar(1.07)
+      part.parent.add(v)
+    }
+  }
   const modelFile = (file) => (look.baby && /^(dongi|coco)\.glb$/.test(file) ? file.replace('.glb', '-baby.glb') : file)
+  // 한 번 받은 모델은 복제해서 쓴다: 모드를 바꾸면 기다림 없이 두 아이가 한꺼번에 바뀐다
+  const models = {}
+  const fetchModel = (file) => models[file] ||= new Promise((ok, no) => loader.load(import.meta.env.BASE_URL + 'models/' + file, (g) => ok(g.scene), undefined, no))
   function loadDog(file, done) {
-    file = modelFile(file)
-    loader.load(import.meta.env.BASE_URL + 'models/' + file, (g) => {
-      if (file.includes('-baby')) rigBaby(g.scene)
-      done(g)
-    }, undefined, (e) => {
+    const vest = look.baby && file === 'coco-vest.glb'
+    file = vest ? 'coco-baby.glb' : modelFile(file)
+    fetchModel(file).then((src) => {
+      const scene = cloneRig(src)
+      if (file.includes('-baby')) rigBaby(scene)
+      if (vest) addVest(scene)
+      done({ scene })
+    }, (e) => {
       console.error(e)
       opts.onToast('강아지를 불러오지 못했어. 새로고침 해줘')
     })
+  }
+  // 바꿀 때 뿅: 반짝이가 톡 터진다
+  const poofMats = ['#ffffff', '#f3c3d0', '#fff3b0'].map((color) => new THREE.MeshBasicMaterial({ color }))
+  function poof(d) {
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(sparkBall, poofMats[i % 3])
+      m.position.copy(d.p).multiplyScalar(R + 0.25)
+      scene.add(m)
+      sparks.push({ m, v: V().randomDirection().multiplyScalar(0.7 + Math.random() * 0.4), life: 0.8 })
+    }
   }
   // 지금 모습(또는 아기 때 모습) 모델을 입힌다. 바꿀 땐 옛 모델을 떼어 낸다
   function putModel(d) {
@@ -659,6 +689,7 @@ export function createPlanet(canvas, overlay, opts) {
     d.cur = file
     loadDog(d.file, (g) => {
       if (d.cur !== file) return // 그새 다시 바꿨다
+      if (d.model) poof(d)
       const model = g.scene
       soften(model)
       // 모델 안의 뼈 (회전축이 모델 축과 같아서 rotation.x·z 를 그대로 쓴다)
@@ -679,6 +710,10 @@ export function createPlanet(canvas, overlay, opts) {
       bone('hat').add(d.santa)
       d.scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.1, 8, 24).rotateX(Math.PI / 2), L('#e05a5a'))
       d.parts.head.add(d.scarf)
+      if (file.includes('-baby')) { // 뽀짝 모델은 머리가 커서 목도리를 목 아래로 내리고 넓힌다
+        d.scarf.position.set(0, -0.17, 0)
+        d.scarf.scale.set(1.5, 1.2, 1.35)
+      }
       const hit = hitBall(1.2, { kind: 'dog', dog: d })
       hit.position.y = 1
       model.add(hit)
@@ -1269,7 +1304,11 @@ export function createPlanet(canvas, overlay, opts) {
   const snowy = () => look.weather === 'snow' || (look.xmas && look.weather !== 'rain') // 크리스마스엔 비 오는 날만 빼고 눈
   function setLook(next) {
     Object.assign(look, next)
-    for (const d of dogs) putModel(d)
+    // 둘 다 받아 둔 뒤 한꺼번에 바꾼다. 처음 뜬 뒤엔 다른 모습도 미리 받아 둔다
+    Promise.all(dogs.map((d) => fetchModel(modelFile(d.file)))).then(() => {
+      dogs.forEach(putModel)
+      for (const d of dogs) for (const f of [d.file, d.file.replace('.glb', '-baby.glb')]) fetchModel(f).catch(() => {})
+    }, () => dogs.forEach(putModel))
     const s = SEASONS[look.season]
     ground.material.color.set(s.ground)
     for (let i = 0; i < GRASS; i++) grass.setColorAt(i, tint.set(s.grass[i % 5]))

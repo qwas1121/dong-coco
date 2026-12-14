@@ -605,7 +605,60 @@ export function createPlanet(canvas, overlay, opts) {
     d.anchor.append(d.bubble)
     overlay.append(d.anchor)
 
-    loader.load(import.meta.env.BASE_URL + 'models/' + def.file, (g) => {
+    return d
+  })
+  // 아기 때 모델(처음 버전)은 부위별 조각이라, 지금 모델과 같은 이름의 관절로 묶어 준다
+  const PIVOT = {
+    body: [0, 0.64, -0.1], head: [0, 1.15, 0.1], tail: [0.19, 0.8, -0.7],
+    leg0: [-0.29, 0.6, 0.13], leg1: [0.29, 0.6, 0.13], leg2: [-0.32, 0.6, -0.58], leg3: [0.32, 0.6, -0.58],
+  }
+  const partOf = (n) => {
+    const m = /^(?:Leg|Paw)[ _](\d)/.exec(n)
+    return m ? 'leg' + m[1] : /tail/i.test(n) ? 'tail' : /^(Body|Chest)/.test(n) ? 'body' : 'head'
+  }
+  function rigBaby(model) {
+    const src = model.getObjectByProperty('isMesh', true).parent
+    const parts = {}
+    for (const k in PIVOT) {
+      parts[k] = new THREE.Group()
+      parts[k].name = k
+      parts[k].position.fromArray(PIVOT[k])
+      model.add(parts[k])
+    }
+    model.updateMatrixWorld(true)
+    for (const ch of [...src.children]) parts[partOf(ch.name)].attach(ch)
+    ;[-1, 1].forEach((s, i) => { // 눈과 눈빛을 한 묶음으로: 위아래로 눌러 눈을 감는다
+      const e = new THREE.Group()
+      e.name = 'eye' + i
+      e.position.copy(model.getObjectByName('Eye_' + s).getWorldPosition(V())).applyMatrix4(_m.copy(model.matrixWorld).invert())
+      model.add(e)
+      model.updateMatrixWorld(true)
+      for (const n of ['Eye_' + s, 'Eye_shine_' + s]) e.attach(model.getObjectByName(n)) // 불러올 때 이름의 빈칸은 _ 로 바뀐다
+      parts.head.attach(e)
+    })
+    const hat = new THREE.Group()
+    hat.name = 'hat'
+    hat.position.set(0.05, 0.7, 0.05)
+    parts.head.add(hat)
+  }
+  const modelFile = (file) => (look.baby && /^(dongi|coco)\.glb$/.test(file) ? file.replace('.glb', '-baby.glb') : file)
+  function loadDog(file, done) {
+    file = modelFile(file)
+    loader.load(import.meta.env.BASE_URL + 'models/' + file, (g) => {
+      if (file.includes('-baby')) rigBaby(g.scene)
+      done(g)
+    }, undefined, (e) => {
+      console.error(e)
+      opts.onToast('강아지를 불러오지 못했어. 새로고침 해줘')
+    })
+  }
+  // 지금 모습(또는 아기 때 모습) 모델을 입힌다. 바꿀 땐 옛 모델을 떼어 낸다
+  function putModel(d) {
+    const file = modelFile(d.file)
+    if (d.cur === file) return
+    d.cur = file
+    loadDog(d.file, (g) => {
+      if (d.cur !== file) return // 그새 다시 바꿨다
       const model = g.scene
       soften(model)
       // 모델 안의 뼈 (회전축이 모델 축과 같아서 rotation.x·z 를 그대로 쓴다)
@@ -630,16 +683,18 @@ export function createPlanet(canvas, overlay, opts) {
       hit.position.y = 1
       model.add(hit)
       model.scale.setScalar(0.3)
+      if (d.model) {
+        d.tilt.remove(d.model)
+        picks.splice(picks.indexOf(d.hit), 1)
+      }
+      Object.assign(d, { model, hit })
       d.tilt.add(model)
+      const first = !d.ready
       d.ready = true
       dress()
-      if (dogs.every((x) => x.ready)) greet()
-    }, undefined, (e) => {
-      console.error(e)
-      opts.onToast('강아지를 불러오지 못했어. 새로고침 해줘')
+      if (first && dogs.every((x) => x.ready)) greet()
     })
-    return d
-  })
+  }
   // 고깔모자를 지금 모드대로
   function dress() {
     for (const d of dogs) if (d.ready) {
@@ -1077,7 +1132,7 @@ export function createPlanet(canvas, overlay, opts) {
     if (line) talk.hideT = setTimeout(() => memory === mine && say(talk, line), reduced ? 0 : 1400) // 다가간 뒤에 말한다
     for (const x of dogs) if (x.root.visible && x.p.angleTo(at) < 0.4) goTo(x, dirFrom(0.5, Math.atan2(at.z, at.x) + Math.PI), 0.5) // 장면 자리에 있던 아이는 비켜 준다
     for (const d of dogs) if (info.hide.includes(d.id)) d.root.visible = false // 별 위를 걷던 아이는 장면 속으로
-    for (const { file, at: [x, y, z], eat } of info.models) loader.load(import.meta.env.BASE_URL + 'models/' + file, (m) => {
+    for (const { file, at: [x, y, z], eat } of info.models) loadDog(file, (m) => {
       if (memory !== mine) return // 그새 치웠거나 다른 추억으로 바꿨다
       soften(m.scene)
       const [e0, e1] = ['eye0', 'eye1'].map((n) => m.scene.getObjectByName(n))
@@ -1087,7 +1142,7 @@ export function createPlanet(canvas, overlay, opts) {
       m.scene.position.set(x, y, z)
       if (eat) mine.eaters.push(m.scene.getObjectByName('head')) // 간식 먹느라 고개를 콕콕
       g.add(m.scene)
-    }, undefined, (e) => console.error(e))
+    })
     poke()
     // 장면 앞으로 다가간다. 좁은 폰 화면에서는 깔개가 잘리지 않을 만큼만
     const fwd = f.clone().addScaledVector(at, -f.dot(at)).normalize()
@@ -1214,6 +1269,7 @@ export function createPlanet(canvas, overlay, opts) {
   const snowy = () => look.weather === 'snow' || (look.xmas && look.weather !== 'rain') // 크리스마스엔 비 오는 날만 빼고 눈
   function setLook(next) {
     Object.assign(look, next)
+    for (const d of dogs) putModel(d)
     const s = SEASONS[look.season]
     ground.material.color.set(s.ground)
     for (let i = 0; i < GRASS; i++) grass.setColorAt(i, tint.set(s.grass[i % 5]))

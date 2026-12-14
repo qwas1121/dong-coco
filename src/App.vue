@@ -189,7 +189,7 @@ const reveal = () => nextTick(() => listHead.value?.scrollIntoView({ behavior: m
 
 // 꾸미기
 const toggleMode = (m) => (mode.value = mode.value === m ? '' : m)
-watch([season, time, mode, weather, xmas], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value }))
+watch([season, time, mode, weather, xmas, () => store.baby], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value, baby: !!store.baby }))
 watch(offeringCount, (n) => planet?.setOfferings(n))
 watch(mode, (m) => m !== 'memorial' && (together.value = false))
 watch(letters, (l) => planet?.setLetters([...l].reverse()))
@@ -325,7 +325,7 @@ onMounted(async () => {
     onZoom: (z) => (zoomed.value = z),
     onFlower: (entry) => (modal.value = { type: 'letter', ...entry }),
   })
-  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value })
+  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value, baby: !!store.baby })
   readWeather()
   shotList().then((s) => (shots.value = s), () => {}) // 사진 저장소를 아직 안 만들었으면 예전처럼 둔다
   try {
@@ -409,6 +409,7 @@ onBeforeUnmount(() => {
         <button @click="startShoot"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
         <button :aria-expanded="modeOpen" aria-controls="mode-panel" @click="modeOpen = !modeOpen"><span class="ico" aria-hidden="true">✨</span>모드</button>
         <div v-if="modeOpen" id="mode-panel" class="mode-panel">
+          <button role="switch" :aria-checked="!!store.baby" @click="store.baby = !store.baby"><span aria-hidden="true">🍼</span>아기 때 모습<i class="sw"></i></button>
           <button role="switch" :aria-checked="xmas" @click="xmas = !xmas"><span aria-hidden="true">🎄</span>크리스마스<i class="sw"></i></button>
           <button role="switch" :aria-checked="mode === 'memorial'" @click="toggleMode('memorial'); modeOpen = false"><span aria-hidden="true">🕯️</span>기일 모드<i class="sw"></i></button>
         </div>

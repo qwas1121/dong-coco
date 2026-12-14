@@ -1179,7 +1179,7 @@ export function createPlanet(canvas, overlay, opts) {
     talk.bubble.setAttribute('aria-live', 'polite')
     talk.anchor.append(talk.bubble)
     overlay.append(talk.anchor)
-    const mine = (memory = { g, hit, at, hide: info.hide, eaters: [], talk })
+    const mine = (memory = { key, g, hit, at, hide: info.hide, eaters: [], talk })
     if (line) talk.hideT = setTimeout(() => memory === mine && say(talk, line), reduced ? 0 : 1400) // 다가간 뒤에 말한다
     for (const x of dogs) if (x.root.visible && x.p.angleTo(at) < 0.4) goTo(x, dirFrom(0.5, Math.atan2(at.z, at.x) + Math.PI), 0.5) // 장면 자리에 있던 아이는 비켜 준다
     for (const d of dogs) if (info.hide.includes(d.id)) d.root.visible = false // 별 위를 걷던 아이는 장면 속으로
@@ -1319,7 +1319,9 @@ export function createPlanet(canvas, overlay, opts) {
   const look = { season: 'spring', time: 'day', mode: '', xmas: false }
   const snowy = () => look.weather === 'snow' || (look.xmas && look.weather !== 'rain') // 크리스마스엔 비 오는 날만 빼고 눈
   function setLook(next) {
+    const wasBaby = look.baby
     Object.assign(look, next)
+    if (memory && !!wasBaby !== !!look.baby) showMemory(memory.key) // 펼쳐 둔 추억 장면도 같은 모습으로 다시 꾸민다
     // 둘 다 받아 둔 뒤 한꺼번에 바꾼다. 처음 뜬 뒤엔 다른 모습도 미리 받아 둔다
     Promise.all(dogs.map((d) => fetchModel(modelFile(d.file)))).then(() => {
       dogs.forEach(putModel)

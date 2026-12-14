@@ -2,8 +2,12 @@
 // 음 번호는 C장조 기준 반음 수 (0 = C5), null 은 쉼
 const TUNE = [7, 4, 0, 4, 9, 7, null, 4, 5, 4, 2, 0, 2, 4, null, null, 7, 4, 0, 4, 12, 11, 9, 7, 5, 4, 2, 4, 0, null, null, null]
 const BEAT = 0.42 // 초
+// 캐럴: 징글벨 후렴 (작자 미상 전래, 저작권 만료)
+const CAROL = [4, 4, 4, null, 4, 4, 4, null, 4, 7, 0, 2, 4, null, null, null, 5, 5, 5, 5, 5, 4, 4, 4, 4, 2, 2, 4, 2, null, 7, null]
 
-export function musicBox() {
+
+export function musicBox(song) {
+  const [tune, beat] = song === 'carol' ? [CAROL, 0.26] : [TUNE, BEAT]
   let ctx, timer, next = 0, i = 0
   function note(semi, at) {
     const f = 523.25 * 2 ** (semi / 12)
@@ -30,9 +34,9 @@ export function musicBox() {
       next = ctx.currentTime + 0.1
       timer = setInterval(() => { // 0.1초마다 조금 앞의 음을 미리 예약한다
         while (next < ctx.currentTime + 0.3) {
-          const s = TUNE[i++ % TUNE.length]
+          const s = tune[i++ % tune.length]
           if (s != null) note(s, next)
-          next += BEAT
+          next += beat
         }
       }, 100)
       return true

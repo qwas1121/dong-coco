@@ -11,6 +11,7 @@ export const store = reactive({
   visits: [], // 출석한 날짜
   name: '', // 편지에 쓴 이름
   star: false, // 별자리 찾음
+  xmas: null, // 크리스마스 모드: null 이면 아직 안 건드림
   ...saved,
 })
 

@@ -59,6 +59,11 @@ const visitors = computed(() => [
   ...new Set(entries.value.filter((e) => today(new Date(e.created_at)) === day && e.kind !== 'memory').map((e) => e.name)),
 ])
 // 기일: 오늘이 기일인 아이가 먼저 마중 나온다 (미리 보기로 켰으면 둘 다 함께)
+// 크리스마스: 한 번 켜거나 끄면 그대로 남고, 아직 안 건드렸으면 12월에만 켜진다
+const xmas = computed({ get: () => store.xmas ?? mmdd.startsWith('12'), set: (v) => (store.xmas = v) })
+const carol = musicBox('carol')
+const caroling = ref(false)
+watch(xmas, (on) => !on && caroling.value && (caroling.value = carol.toggle()))
 const leadId = Object.keys(DOGS).find((id) => DOGS[id].memorial === mmdd) || null
 const togetherDays = (d, short) => `${d.name}와${short ? '' : ' 함께한 날'} ${(Math.round((Date.parse(d.gone) - Date.parse(d.since)) / 864e5) + 1).toLocaleString()}일${d.sinceMore ? ' 넘게' : ''}`
 const status = computed(() => mode.value === 'memorial'
@@ -75,6 +80,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)]
 function pickLine(id) {
   if (firstToday) return (firstToday = false), pick(LINES.hello)
   if (mode.value && Math.random() < 0.5) return pick(LINES[mode.value])
+  if (xmas.value && Math.random() < 0.4) return pick(LINES.xmas)
   return pick(linePool(LINES, id, { season: season.value, weather: weather.value }))
 }
 const openChest = () => (modal.value = { type: 'storage' }) // 추억 버튼, 별 위 추억 상자
@@ -137,7 +143,7 @@ const reveal = () => nextTick(() => listHead.value?.scrollIntoView({ behavior: m
 
 // 꾸미기
 const toggleMode = (m) => (mode.value = mode.value === m ? '' : m)
-watch([season, time, mode, weather], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value }))
+watch([season, time, mode, weather, xmas], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value }))
 watch(offeringCount, (n) => planet?.setOfferings(n))
 watch(mode, (m) => m !== 'memorial' && (together.value = false))
 watch(letters, (l) => planet?.setLetters([...l].reverse()))
@@ -270,7 +276,7 @@ onMounted(async () => {
     onZoom: (z) => (zoomed.value = z),
     onFlower: (entry) => (modal.value = { type: 'letter', ...entry }),
   })
-  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value })
+  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value })
   readWeather()
   try {
     entries.value = await list()
@@ -294,7 +300,7 @@ onBeforeUnmount(() => {
     <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요" @pointerdown="menuOpen = false"></canvas>
 
     <header class="title">
-      <p class="pen">저 하늘 어딘가</p>
+      <p class="pen">{{ xmas ? '메리 크리스마스' : '저 하늘 어딘가' }}</p>
       <h1>동이 &amp; 코코의 강아지별</h1>
       <p class="status">{{ status }}<span v-if="mode !== 'memorial' && store.visits.length > 1" class="visits"> · {{ store.visits.length }}번째 방문</span></p>
     </header>
@@ -346,6 +352,8 @@ onBeforeUnmount(() => {
         </button>
         <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
         <button @click="openChest"><span class="ico" aria-hidden="true">🧺</span>추억</button>
+        <button v-if="xmas" :aria-pressed="caroling" @click="caroling = carol.toggle()"><span class="ico" aria-hidden="true">🔔</span>캐럴</button>
+        <button :aria-pressed="xmas" @click="xmas = !xmas"><span class="ico" aria-hidden="true">🎄</span>크리스마스</button>
         <button :aria-pressed="mode === 'memorial'" @click="toggleMode('memorial')"><span class="ico" aria-hidden="true">🕯️</span>기일 모드</button>
       </template>
     </div>

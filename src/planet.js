@@ -1103,6 +1103,37 @@ export function createPlanet(canvas, overlay, opts) {
   }
 
 
+  // ── 사진 찍기: 두 아이를 앞에 나란히 세워 이쪽을 보게 하고, 눈높이로 낮게 다가간다 ──
+  let posing = false
+  function photoMode(on) {
+    if (!on) {
+      if (!posing) return
+      posing = false
+      activity = null
+      for (const d of dogs) Object.assign(d, { face: null, idleUntil: t + 1.5 })
+      flyTo(home, controls.maxDistance, Math.sin(0.5))
+      return
+    }
+    if (activity || !dogs.every((d) => d.ready)) return busy(), false
+    posing = true
+    activity = 'photo' // 돌아다니지 않고 꼬리만 살랑인다
+    const f = camFlat(), side = V().crossVectors(UP, f)
+    const at = f.clone().multiplyScalar(0.5).addScaledVector(UP, 0.87).normalize()
+    const tv = Math.tan((camera.fov * Math.PI) / 360)
+    flyTo(at.clone().multiplyScalar(R + 0.26), Math.max(2.2, 0.64 / (tv * camera.aspect)), 0.1)
+    const eye = fly ? fly.pos : camera.position
+    dogs.forEach((d, i) => {
+      stop(d)
+      d.p.copy(at).addScaledVector(side, i ? 0.11 : -0.11).normalize()
+      const c = eye.clone().addScaledVector(d.p, -R)
+      c.addScaledVector(d.p, -c.dot(d.p)).normalize()
+      d.face = c.applyAxisAngle(d.p, -d.faceYaw)
+      d.h.copy(d.face)
+      d.idleUntil = Infinity
+    })
+    return true
+  }
+
   // ── 누르기 / 쓰다듬기 ──
   const ray = new THREE.Raycaster()
   const ndc = new THREE.Vector2()
@@ -1247,14 +1278,14 @@ export function createPlanet(canvas, overlay, opts) {
         camera.position.copy(fly.pos)
         fly = null
       }
-    } else if (!memory) controls.minDistance = 5
+    } else if (!memory && !posing) controls.minDistance = 5
     const zoomed = camera.position.distanceTo(controls.target) < controls.maxDistance - 0.01
     if (!zoomed && controls.target.distanceToSquared(home) > 1e-6) {
       back.subVectors(home, controls.target).multiplyScalar(reduced ? 1 : Math.min(1, dt * 4))
       controls.target.add(back)
       camera.position.add(back)
     }
-    if (zoomed && !fly && !memory) { // 다가갈수록 보는 곳을 별 윗면(애기들이 노는 곳) 높이로 올려서, 애기들이 화면 위로 쏠리지 않게
+    if (zoomed && !fly && !memory && !posing) { // 다가갈수록 보는 곳을 별 윗면(애기들이 노는 곳) 높이로 올려서, 애기들이 화면 위로 쏠리지 않게
       const k = (controls.maxDistance - camera.position.distanceTo(controls.target)) / (controls.maxDistance - controls.minDistance)
       const dy = (THREE.MathUtils.lerp(home.y, R * 0.8, Math.min(1, k * 1.4)) - controls.target.y) * (reduced ? 1 : Math.min(1, dt * 6))
       controls.target.y += dy
@@ -1342,7 +1373,7 @@ export function createPlanet(canvas, overlay, opts) {
       c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height)
       return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85))
     },
-    setLook, setLetters, setLanterns, setOfferings, showMemory, dropSnack, throwBall,
+    photoMode, setLook, setLetters, setLanterns, setOfferings, showMemory, dropSnack, throwBall,
     say: (id, text) => say(dogs.find((d) => d.id === id), text),
     dispose() {
       io.disconnect()

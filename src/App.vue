@@ -113,6 +113,12 @@ const byDay = computed(() => group('date')), folders = computed(() => group('fol
 // 카메라 모드: 메뉴와 버튼을 모두 치우고 뷰파인더와 셔터만 둔다
 const shooting = ref(false)
 const snapping = ref(false)
+function startShoot() {
+  modeOpen.value = false
+  if (onStar.value) showOnStar(null) // 추억 장면과 같은 자리에 서니까 치운다
+  if (planet.photoMode(true)) shooting.value = true
+}
+watch(shooting, (on) => !on && planet.photoMode(false))
 const lastShot = ref('') // 방금 찍은 사진 미리 보기
 const flash = ref(0) // 바뀔 때마다 번쩍임을 다시 튼다
 let shutterCtx
@@ -400,7 +406,7 @@ onBeforeUnmount(() => {
         </button>
         <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
         <button @click="openChest"><span class="ico" aria-hidden="true">🧺</span>추억</button>
-        <button @click="shooting = true; modeOpen = false"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
+        <button @click="startShoot"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
         <button :aria-expanded="modeOpen" aria-controls="mode-panel" @click="modeOpen = !modeOpen"><span class="ico" aria-hidden="true">✨</span>모드</button>
         <div v-if="modeOpen" id="mode-panel" class="mode-panel">
           <button role="switch" :aria-checked="xmas" @click="xmas = !xmas"><span aria-hidden="true">🎄</span>크리스마스<i class="sw"></i></button>

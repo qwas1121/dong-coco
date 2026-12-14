@@ -62,8 +62,14 @@ const visitors = computed(() => [
 // 크리스마스: 한 번 켜거나 끄면 그대로 남고, 아직 안 건드렸으면 12월에만 켜진다
 const xmas = computed({ get: () => store.xmas ?? mmdd.startsWith('12'), set: (v) => (store.xmas = v) })
 const carol = musicBox('carol')
-const caroling = ref(false)
-watch(xmas, (on) => !on && caroling.value && (caroling.value = carol.toggle()))
+// 캐럴은 크리스마스 모드면 늘 흐른다. 브라우저가 첫 터치 전엔 소리를 막아서 첫 터치에 시작한다
+const touched = ref(false)
+addEventListener('pointerdown', () => (touched.value = true), { once: true })
+addEventListener('keydown', () => (touched.value = true), { once: true })
+let caroling = false
+watch(() => xmas.value && !store.mute && mode.value !== 'memorial' && touched.value, (on) => {
+  if (on !== caroling) caroling = carol.toggle()
+})
 const leadId = Object.keys(DOGS).find((id) => DOGS[id].memorial === mmdd) || null
 const togetherDays = (d, short) => `${d.name}와${short ? '' : ' 함께한 날'} ${(Math.round((Date.parse(d.gone) - Date.parse(d.since)) / 864e5) + 1).toLocaleString()}일${d.sinceMore ? ' 넘게' : ''}`
 const status = computed(() => mode.value === 'memorial'
@@ -104,12 +110,31 @@ const photos = computed(() => [...(PHOTOS.length ? PHOTOS : SAMPLE), ...shots.va
   .sort((a, b) => (a.date || '').localeCompare(b.date || '')))
 const group = (key) => photos.value.reduce((g, p) => (p[key] && (g[p[key]] ||= []).push(p), g), {})
 const byDay = computed(() => group('date')), folders = computed(() => group('folder'))
+// 카메라 모드: 메뉴와 버튼을 모두 치우고 뷰파인더와 셔터만 둔다
+const shooting = ref(false)
 const snapping = ref(false)
+const lastShot = ref('') // 방금 찍은 사진 미리 보기
+const flash = ref(0) // 바뀔 때마다 번쩍임을 다시 튼다
+let shutterCtx
+function shutterSound() { // 찰칵: 짧게 사그라드는 잡음
+  shutterCtx ||= new AudioContext()
+  const c = shutterCtx, b = c.createBuffer(1, c.sampleRate * 0.09, c.sampleRate), d = b.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3 * 0.5
+  const s = c.createBufferSource()
+  s.buffer = b
+  s.connect(c.destination)
+  s.start()
+}
 async function takeShot() {
   if (snapping.value) return
   snapping.value = true
   try {
-    shots.value.push(await addShot(`${day}_${Date.now()}.jpg`, await planet.snap()))
+    const blob = await planet.snap()
+    flash.value++
+    shutterSound()
+    URL.revokeObjectURL(lastShot.value)
+    lastShot.value = URL.createObjectURL(blob)
+    shots.value.push(await addShot(`${day}_${Date.now()}.jpg`, blob))
     notify('찰칵! 사진첩에 올렸어')
   } catch {
     notify('사진을 올리지 못했어. 잠시 뒤에 다시 해줘')
@@ -247,6 +272,8 @@ async function lightLantern() {
 const talks = { dongi: [], coco: [] }
 const talk = reactive({ text: '', busy: false, error: '' })
 const talking = ref(false)
+const modeOpen = ref(false) // 크리스마스·캐럴·기일 모드를 모아 둔 판
+const onKey = (e) => e.key === 'Escape' && ((shooting.value = false), (modeOpen.value = false))
 async function ask(id, text) {
   const log = talks[id], d = DOGS[id]
   log.push({ role: 'user', text })
@@ -284,6 +311,7 @@ watch(modal, (m) => (!m ? dialog.value.close() : dialog.value.open || dialog.val
 
 onMounted(async () => {
   addEventListener('hashchange', onHash)
+  addEventListener('keydown', onKey)
   planet = createPlanet(canvas.value, overlay.value, {
     onToast: notify, pickLine, onPaw, onChest: openChest,
     onMemory: () => onStar.value && openMemory(onStar.value),
@@ -304,6 +332,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   removeEventListener('hashchange', onHash)
+  removeEventListener('keydown', onKey)
   clearInterval(clockTimer)
   clearInterval(weatherTimer)
   planet?.dispose()
@@ -312,8 +341,8 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 첫 화면: 3D 강아지별만 화면 가득 -->
-  <div v-show="page === 'star'" class="hero" :class="{ zoomed }" :data-time="time">
-    <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요" @pointerdown="menuOpen = false"></canvas>
+  <div v-show="page === 'star'" class="hero" :class="{ zoomed, 'cam-on': shooting }" :data-time="time">
+    <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요" @pointerdown="menuOpen = modeOpen = false"></canvas>
 
     <header class="title">
       <p class="pen">{{ xmas ? '메리 크리스마스' : '저 하늘 어딘가' }}</p>
@@ -334,6 +363,9 @@ onBeforeUnmount(() => {
       <a href="#letters"><span aria-hidden="true">💌</span>편지</a>
     </nav>
 
+    <button v-if="xmas && mode !== 'memorial'" class="mute" :aria-pressed="!!store.mute" :aria-label="store.mute ? '캐럴 다시 듣기' : '캐럴 음소거'" @click="store.mute = !store.mute">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" /><path :d="store.mute ? 'M16 9.5l5 5M21 9.5l-5 5' : 'M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+    </button>
     <p class="toast pen" role="status">{{ toast }}</p>
     <div v-if="onStar" class="memory-chip">
       <strong><span aria-hidden="true">{{ onStar.icon }}</span> {{ onStar.title }}</strong>
@@ -368,12 +400,25 @@ onBeforeUnmount(() => {
         </button>
         <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
         <button @click="openChest"><span class="ico" aria-hidden="true">🧺</span>추억</button>
-        <button :disabled="snapping" @click="takeShot"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
-        <button v-if="xmas" :aria-pressed="caroling" @click="caroling = carol.toggle()"><span class="ico" aria-hidden="true">🔔</span>캐럴</button>
-        <button :aria-pressed="xmas" @click="xmas = !xmas"><span class="ico" aria-hidden="true">🎄</span>크리스마스</button>
-        <button :aria-pressed="mode === 'memorial'" @click="toggleMode('memorial')"><span class="ico" aria-hidden="true">🕯️</span>기일 모드</button>
+        <button @click="shooting = true; modeOpen = false"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
+        <button :aria-expanded="modeOpen" aria-controls="mode-panel" @click="modeOpen = !modeOpen"><span class="ico" aria-hidden="true">✨</span>모드</button>
+        <div v-if="modeOpen" id="mode-panel" class="mode-panel">
+          <button role="switch" :aria-checked="xmas" @click="xmas = !xmas"><span aria-hidden="true">🎄</span>크리스마스<i class="sw"></i></button>
+          <button role="switch" :aria-checked="mode === 'memorial'" @click="toggleMode('memorial'); modeOpen = false"><span aria-hidden="true">🕯️</span>기일 모드<i class="sw"></i></button>
+        </div>
       </template>
     </div>
+    <template v-if="shooting">
+      <div class="finder" aria-hidden="true"></div>
+      <span v-if="flash" :key="flash" class="flash" aria-hidden="true"></span>
+      <button class="cam-x" aria-label="사진 찍기 끝내기" @click="shooting = false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+      </button>
+      <div class="cam-bar">
+        <a v-if="lastShot" class="last" href="#photos" aria-label="찍은 사진 보러 사진첩으로"><img :src="lastShot" alt="" /></a>
+        <button class="shutter" :disabled="snapping" aria-label="찰칵, 사진 찍기" @click="takeShot"></button>
+      </div>
+    </template>
     <span v-if="ghost.show" class="ghost" :style="{ left: ghost.x + 'px', top: ghost.y + 'px' }">{{ ghost.icon }}</span>
   </div>
 

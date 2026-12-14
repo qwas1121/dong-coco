@@ -47,6 +47,14 @@ button { cursor: pointer; }
 .menu a:hover { background: var(--pink); }
 .menu span { font-size: 0.95rem; }
 .burger { display: none; }
+/* 캐럴 음소거: 왼쪽 위 */
+.mute {
+  position: absolute; top: max(18px, env(safe-area-inset-top)); left: 16px; display: grid; place-items: center; width: 44px; height: 44px;
+  border: 0; border-radius: 50%; background: rgb(251 247 242 / 0.9); color: var(--ink); box-shadow: var(--lift); transition: transform 0.12s ease-out;
+}
+.mute:active { transform: scale(0.97); }
+.mute[aria-pressed='true'] { color: var(--soft); }
+@media (max-width: 480px) { .mute { top: max(10px, env(safe-area-inset-top)); left: 12px; } }
 /* 폰: 위 메뉴는 오른쪽 위 햄버거로 접고, 제목을 그만큼 올린다 */
 @media (max-width: 480px) {
   .burger {
@@ -105,7 +113,7 @@ button { cursor: pointer; }
 /* 아래 놀이 버튼: 동그란 아이콘 + 이름 */
 .hud {
   position: absolute; inset: auto 8px calc(18px + env(safe-area-inset-bottom));
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; /* 버튼 다섯 개가 360px 폰에서도 한 줄에 */
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px;
 }
 .hud button {
   display: grid; justify-items: center; gap: 6px; min-width: 58px; padding: 0; border: 0; background: none;
@@ -119,6 +127,11 @@ button { cursor: pointer; }
 .hud .txt { font: 700 0.95rem var(--title); }
 .hud button:active .ico { transform: translateY(3px) scale(0.96); }
 .hud button[aria-pressed='true'] .ico { background: var(--pink); }
+@media (max-width: 420px) { /* 버튼 여섯 개가 360px 폰에서도 한 줄에 */
+  .hud { gap: 6px 2px; }
+  .hud > button { min-width: 54px; font-size: 0.6875rem; }
+  .hud .ico { width: 50px; height: 50px; font-size: 1.35rem; }
+}
 .hud .hold { touch-action: none; user-select: none; -webkit-user-select: none; }
 /* 별 위에서 말 걸기 */
 .talkbar {
@@ -131,6 +144,48 @@ button { cursor: pointer; }
 .talkbar .btn { margin-top: 0; padding: 0 18px; white-space: nowrap; }
 .talkbar .hint, .talkbar .error { margin-top: 8px; font-size: 0.8125rem; }
 .talkbar .quiet { display: block; min-height: 40px; margin: 8px auto 0; }
+/* 모드 판: 모드 버튼 위로 뜨는 스위치 목록 */
+.mode-panel {
+  position: absolute; right: max(0px, calc(50% - 230px)); bottom: calc(100% + 12px); display: grid; min-width: 200px; padding: 6px;
+  border-radius: 20px; background: var(--cream); color: var(--ink); box-shadow: var(--lift); animation: drop 0.18s var(--ease);
+}
+.hud .mode-panel button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; border-radius: 14px; font-size: 0.9375rem; text-shadow: none; }
+.mode-panel .sw { position: relative; width: 38px; height: 22px; margin-left: auto; border-radius: 99px; background: var(--line); transition: background 0.2s var(--ease); }
+.mode-panel .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(43 35 64 / 0.3); transition: translate 0.2s var(--ease); }
+.mode-panel [aria-checked='true'] .sw { background: var(--rose); }
+.mode-panel [aria-checked='true'] .sw::after { translate: 16px; }
+@media (hover: hover) { .hud .mode-panel button:hover { background: var(--shelf); } }
+
+/* 카메라 모드: 별만 남기고 뷰파인더·셔터 */
+.cam-on :is(.title, .menu, .burger, .mute, .hud, .talkbar, .overlay, .memory-chip) { display: none; }
+.cam-on .toast { bottom: calc(124px + env(safe-area-inset-bottom)); }
+.finder {
+  position: absolute; inset: max(20px, env(safe-area-inset-top)) 20px calc(118px + env(safe-area-inset-bottom)); pointer-events: none;
+  --c: #fff; --l: 34px; --w: 3px;
+  background:
+    linear-gradient(var(--c) 0 0) top left / var(--l) var(--w), linear-gradient(var(--c) 0 0) top left / var(--w) var(--l),
+    linear-gradient(var(--c) 0 0) top right / var(--l) var(--w), linear-gradient(var(--c) 0 0) top right / var(--w) var(--l),
+    linear-gradient(var(--c) 0 0) bottom left / var(--l) var(--w), linear-gradient(var(--c) 0 0) bottom left / var(--w) var(--l),
+    linear-gradient(var(--c) 0 0) bottom right / var(--l) var(--w), linear-gradient(var(--c) 0 0) bottom right / var(--w) var(--l);
+  background-repeat: no-repeat; filter: drop-shadow(0 1px 3px rgb(43 35 64 / 0.35));
+}
+.flash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: flash 0.45s ease-out forwards; }
+@keyframes flash { from { opacity: 0.85; } to { opacity: 0; } }
+.cam-x {
+  position: absolute; top: max(40px, calc(env(safe-area-inset-top) + 20px)); right: 40px; display: grid; place-items: center; width: 44px; height: 44px;
+  border: 0; border-radius: 50%; background: rgb(43 35 64 / 0.35); color: #fff; transition: transform 0.12s ease-out;
+}
+.cam-bar { position: absolute; left: 0; right: 0; bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; justify-content: center; pointer-events: none; }
+.cam-bar > * { pointer-events: auto; }
+.shutter {
+  width: 74px; height: 74px; border: 5px solid #fff; border-radius: 50%; background: rgb(255 255 255 / 0.55) content-box; padding: 4px;
+  box-shadow: 0 6px 18px -8px rgb(43 35 64 / 0.6); transition: transform 0.12s ease-out;
+}
+.shutter:active, .cam-x:active { transform: scale(0.94); }
+.shutter:disabled { opacity: 0.6; }
+.last { position: absolute; left: calc(50% - 130px); bottom: 10px; width: 54px; height: 54px; border: 3px solid #fff; border-radius: 12px; overflow: hidden; box-shadow: var(--lift); }
+.last img { width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: reduce) { .flash { display: none; } .mode-panel { animation: none; } }
 .ghost { position: fixed; z-index: 9; translate: -50% -70%; font-size: 44px; pointer-events: none; filter: drop-shadow(0 6px 6px rgb(43 35 64 / 0.3)); }
 
 /* ── 나머지 페이지 ──

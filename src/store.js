@@ -13,7 +13,7 @@ export const store = reactive({
   star: false, // 별자리 찾음
   baby: false, // 뽀짝 모드: 동이·코코를 처음 만든 동글동글한 모습으로
   mute: false, // 캐럴 음소거
-  xmas: null, // 크리스마스 모드: null 이면 아직 안 건드림
+  theme: null, // 꾸밈 모드 'newyear' | 'xmas' | '' (끔). null 이면 아직 안 골라서 날짜를 따른다
   ...saved,
 })
 

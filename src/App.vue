@@ -47,8 +47,7 @@ const onStar = ref(null) // 지금 별 위에 펼쳐 둔 추억
 const entries = ref([])
 const loadError = ref('')
 const form = reactive({ name: store.name, text: '', sending: false, sent: false, error: '' })
-const ghost = reactive({ show: false, x: 0, y: 0, icon: '' })
-let planet, toastTimer, firstToday = !store.visits.includes(day), samples = []
+let planet, toastTimer, firstToday = !store.visits.includes(day)
 
 if (firstToday) store.visits.push(day)
 
@@ -59,8 +58,17 @@ const visitors = computed(() => [
   ...new Set(entries.value.filter((e) => today(new Date(e.created_at)) === day && e.kind !== 'memory').map((e) => e.name)),
 ])
 // 기일: 오늘이 기일인 아이가 먼저 마중 나온다 (미리 보기로 켰으면 둘 다 함께)
-// 크리스마스: 한 번 켜거나 끄면 그대로 남고, 아직 안 건드렸으면 12월에만 켜진다
-const xmas = computed({ get: () => store.xmas ?? mmdd.startsWith('12'), set: (v) => (store.xmas = v) })
+// 꾸밈 모드(새해·크리스마스)는 하나만. 고른 건 그대로 남고, 아직 안 골랐으면 날짜를 따른다
+// 기일 모드를 켜 둔 동안은 꾸밈을 쉰다
+if (store.xmas != null) { store.theme ??= store.xmas ? 'xmas' : ''; delete store.xmas } // 예전에 크리스마스만 따로 켜고 끄던 값
+const autoTheme = ['12-31', '01-01', '01-02', '01-03'].includes(mmdd) ? 'newyear' : mmdd.startsWith('12') ? 'xmas' : ''
+const theme = computed(() => (mode.value === 'memorial' ? '' : store.theme ?? autoTheme))
+const xmas = computed(() => theme.value === 'xmas')
+const newyear = computed(() => theme.value === 'newyear')
+function pickTheme(t) {
+  if (mode.value === 'memorial') toggleMode('memorial')
+  store.theme = theme.value === t ? '' : t
+}
 const carol = musicBox('carol')
 // 캐럴은 크리스마스 모드면 늘 흐른다. 브라우저가 첫 터치 전엔 소리를 막아서 첫 터치에 시작한다
 const touched = ref(false)
@@ -87,9 +95,10 @@ function pickLine(id) {
   if (firstToday) return (firstToday = false), pick(LINES.hello)
   if (mode.value && Math.random() < 0.5) return pick(LINES[mode.value])
   if (xmas.value && Math.random() < 0.4) return pick(LINES.xmas)
+  if (newyear.value && Math.random() < 0.4) return pick(LINES.newyear)
   return pick(linePool(LINES, id, { season: season.value, weather: weather.value }))
 }
-const openChest = () => (modal.value = { type: 'storage' }) // 추억 버튼, 별 위 추억 상자
+const openChest = () => (modal.value = { type: 'storage' }) // 아래 추억 버튼
 function showOnStar(m) {
   onStar.value = m
   planet.showMemory(m?.scene, m?.line)
@@ -189,48 +198,20 @@ const reveal = () => nextTick(() => listHead.value?.scrollIntoView({ behavior: m
 
 // 꾸미기
 const toggleMode = (m) => (mode.value = mode.value === m ? '' : m)
-watch([season, time, mode, weather, xmas, () => store.baby], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value, baby: !!store.baby }))
+watch([season, time, mode, weather, xmas, newyear, () => store.baby], () => planet?.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value, newyear: newyear.value, baby: !!store.baby }))
 watch(offeringCount, (n) => planet?.setOfferings(n))
 watch(mode, (m) => m !== 'memorial' && (together.value = false))
 watch(letters, (l) => planet?.setLetters([...l].reverse()))
 watch(lanternCount, (n) => planet?.setLanterns(n))
 
-// 간식·공 버튼: 꾹 눌러 끌기
-function grab(e, icon) {
-  e.currentTarget.setPointerCapture(e.pointerId)
-  Object.assign(ghost, { show: true, x: e.clientX, y: e.clientY, icon })
-  samples = [[e.clientX, e.clientY, e.timeStamp]]
-  grabAt = [e.clientX, e.clientY]
+// 놀기 판: 하는 일을 이름이 붙은 버튼으로 고른다 (별 위 소품을 눌러도 되지만 무엇인지 알기 어려워서)
+const playOpen = ref(false)
+function play(kind) {
+  playOpen.value = false
+  if (kind === 'snack') planet.dropSnack() && mode.value === 'memorial' && favoriteSnack()
+  else if (kind === 'ball') planet.throwBall((Math.random() - 0.5) * 1.2, -(0.8 + Math.random() * 0.8))
+  else planet[kind]()
 }
-let grabAt = [0, 0]
-function drag(e) {
-  if (!ghost.show) return
-  ghost.x = e.clientX
-  ghost.y = e.clientY
-  samples.push([e.clientX, e.clientY, e.timeStamp])
-  if (samples.length > 5) samples.shift() // 마지막 순간의 속도만 본다
-}
-function release(e, kind) {
-  if (!ghost.show) return
-  ghost.show = false
-  if (Math.hypot(e.clientX - grabAt[0], e.clientY - grabAt[1]) < 12) { // 톡 누르기만 하면 알아서 놓고 던진다
-    if (kind === 'snack') planet.dropSnack() && mode.value === 'memorial' && favoriteSnack()
-    else planet.throwBall((Math.random() - 0.5) * 1.2, -(0.8 + Math.random() * 0.8))
-    return
-  }
-  if (kind === 'snack') {
-    if (!planet.dropSnack(e.clientX, e.clientY)) notify('간식을 꾹 눌러서 별 위에 놓아줘!')
-    else if (mode.value === 'memorial') favoriteSnack()
-    return
-  }
-  const [x0, y0, t0] = samples[0]
-  const dt = Math.max(16, e.timeStamp - t0)
-  const vx = (e.clientX - x0) / dt, vy = (e.clientY - y0) / dt
-  if (vy > -0.15) notify('공을 꾹 누른 채 위로 휙 밀어줘!')
-  else planet.throwBall(vx, vy)
-}
-// 키보드(Enter)로 눌렀을 때는 앞쪽에 놓고, 적당히 던진다
-const keySnack = (e) => e.detail === 0 && planet.dropSnack() && mode.value === 'memorial' && favoriteSnack()
 
 // 기일에 함께 하기
 const together = ref(false)
@@ -252,7 +233,6 @@ function tellMemory() {
   const m = pick(MEMORIES)
   if (m) planet.say(m.dog, `${m.title}, 기억나?`)
 }
-const keyBall = (e) => e.detail === 0 && planet.throwBall(0, -1.2)
 
 // 함께 보는 데이터
 async function save(kind, name, text) {
@@ -286,7 +266,7 @@ const talks = { dongi: [], coco: [] }
 const talk = reactive({ text: '', busy: false, error: '' })
 const talking = ref(false)
 const modeOpen = ref(false) // 크리스마스·캐럴·기일 모드를 모아 둔 판
-const onKey = (e) => e.key === 'Escape' && ((shooting.value = false), (modeOpen.value = false))
+const onKey = (e) => e.key === 'Escape' && ((shooting.value = false), (modeOpen.value = playOpen.value = false))
 async function ask(id, text) {
   const log = talks[id], d = DOGS[id]
   log.push({ role: 'user', text })
@@ -326,13 +306,21 @@ onMounted(async () => {
   addEventListener('hashchange', onHash)
   addEventListener('keydown', onKey)
   planet = createPlanet(canvas.value, overlay.value, {
-    onToast: notify, pickLine, onPaw, onChest: openChest,
+    onToast: notify, pickLine, onPaw,
     onMemory: () => onStar.value && openMemory(onStar.value),
     onGoto: (id) => (location.hash = id),
     onZoom: (z) => (zoomed.value = z),
     onFlower: (entry) => (modal.value = { type: 'letter', ...entry }),
   })
-  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value, baby: !!store.baby })
+  planet.setLook({ season: season.value, time: time.value, mode: mode.value, lead: leadId, weather: weather.value, xmas: xmas.value, newyear: newyear.value, baby: !!store.baby })
+  // 서울 1월 1일 0시: 새해 모드면 불꽃이 한꺼번에 터진다
+  // shortcut: 31일에 페이지를 열어 둔 채 기다릴 때만 맞춘다. 탭이 잠들면 조금 늦을 수 있다
+  const untilNewYear = Date.UTC(+day.slice(0, 4) + 1, 0, 1) - 9 * 36e5 - Date.now()
+  if (mmdd === '12-31' && untilNewYear > 0) setTimeout(() => {
+    if (!newyear.value) return
+    planet.celebrate()
+    notify('새해 복 많이 받아!')
+  }, untilNewYear)
   readWeather()
   shotList().then((s) => (shots.value = s), () => {}) // 사진 저장소를 아직 안 만들었으면 예전처럼 둔다
   try {
@@ -354,11 +342,11 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 첫 화면: 3D 강아지별만 화면 가득 -->
-  <div v-show="page === 'star'" class="hero" :class="{ zoomed, 'cam-on': shooting }" :data-time="time">
-    <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요" @pointerdown="menuOpen = modeOpen = false"></canvas>
+  <div v-show="page === 'star'" class="hero" :class="{ zoomed, 'cam-on': shooting, dawn: newyear && time !== 'night' }" :data-time="time">
+    <canvas ref="canvas" aria-label="동이와 코코가 사는 강아지별. 밀면 별이 돌아가요" @pointerdown="menuOpen = modeOpen = playOpen = false"></canvas>
 
     <header class="title">
-      <p class="pen">{{ xmas ? '메리 크리스마스' : '저 하늘 어딘가' }}</p>
+      <p class="pen">{{ newyear ? '새해 복 많이 받아' : xmas ? '메리 크리스마스' : '저 하늘 어딘가' }}</p>
       <h1>동이 &amp; 코코의 강아지별</h1>
       <p class="status">{{ status }}<span v-if="mode !== 'memorial' && store.visits.length > 1" class="visits"> · {{ store.visits.length }}번째 방문</span></p>
     </header>
@@ -404,21 +392,27 @@ onBeforeUnmount(() => {
         <button @click="together = false"><span class="ico txt">✕</span>닫기</button>
       </template>
       <template v-else>
-        <button class="hold" @pointerdown="grab($event, '🦴')" @pointermove="drag" @pointerup="release($event, 'snack')" @pointercancel="ghost.show = false" @click="keySnack">
-          <span class="ico" aria-hidden="true">🦴</span>{{ mode === 'memorial' ? '좋아하던 간식' : '간식 주기' }}
-        </button>
         <button v-if="mode === 'memorial'" @click="together = true"><span class="ico" aria-hidden="true">🌈</span>함께하기</button>
-        <button v-else class="hold" @pointerdown="grab($event, '🎾')" @pointermove="drag" @pointerup="release($event, 'ball')" @pointercancel="ghost.show = false" @click="keyBall">
-          <span class="ico" aria-hidden="true">🎾</span>휙 던지기
-        </button>
+        <button :aria-expanded="playOpen" aria-controls="play-panel" @click="playOpen = !playOpen; modeOpen = false"><span class="ico" aria-hidden="true">🐾</span>놀기</button>
+        <div v-if="playOpen" id="play-panel" class="mode-panel play-panel">
+          <button @click="play('snack')"><span aria-hidden="true">🦴</span>{{ mode === 'memorial' ? '좋아하던 간식 주기' : '간식 주기' }}</button>
+          <button v-if="mode !== 'memorial'" @click="play('ball')"><span aria-hidden="true">🎾</span>공 던지기</button>
+          <button @click="play('chaseButterfly')"><span aria-hidden="true">🦋</span>나비 쫓기</button>
+          <button v-if="newyear" @click="play('eatTteok')"><span aria-hidden="true">🥣</span>떡국 먹이기</button>
+          <button v-if="newyear" @click="play('sebae')"><span aria-hidden="true">🙇</span>세배 받기</button>
+          <button v-if="xmas" @click="play('openGift')"><span aria-hidden="true">🎁</span>선물 열기</button>
+        </div>
         <button @click="talking = true"><span class="ico" aria-hidden="true">💬</span>말 걸기</button>
         <button @click="openChest"><span class="ico" aria-hidden="true">🧺</span>추억</button>
         <button @click="startShoot"><span class="ico" aria-hidden="true">📷</span>사진 찍기</button>
-        <button :aria-expanded="modeOpen" aria-controls="mode-panel" @click="modeOpen = !modeOpen"><span class="ico" aria-hidden="true">✨</span>모드</button>
+        <button :aria-expanded="modeOpen" aria-controls="mode-panel" @click="modeOpen = !modeOpen; playOpen = false"><span class="ico" aria-hidden="true">✨</span>모드</button>
         <div v-if="modeOpen" id="mode-panel" class="mode-panel">
           <button role="switch" :aria-checked="!!store.baby" @click="store.baby = !store.baby"><span aria-hidden="true">🧸</span>뽀짝 모드<i class="sw"></i></button>
-          <button role="switch" :aria-checked="xmas" @click="xmas = !xmas"><span aria-hidden="true">🎄</span>크리스마스<i class="sw"></i></button>
-          <button role="switch" :aria-checked="mode === 'memorial'" @click="toggleMode('memorial'); modeOpen = false"><span aria-hidden="true">🕯️</span>기일 모드<i class="sw"></i></button>
+          <div class="one" role="group" aria-label="모드는 하나만 고를 수 있어요">
+            <button role="switch" :aria-checked="newyear" @click="pickTheme('newyear')"><span aria-hidden="true">🎍</span>새해<i class="sw"></i></button>
+            <button role="switch" :aria-checked="xmas" @click="pickTheme('xmas')"><span aria-hidden="true">🎄</span>크리스마스<i class="sw"></i></button>
+            <button role="switch" :aria-checked="mode === 'memorial'" @click="toggleMode('memorial'); modeOpen = false"><span aria-hidden="true">🕯️</span>기일 모드<i class="sw"></i></button>
+          </div>
         </div>
       </template>
     </div>
@@ -433,7 +427,6 @@ onBeforeUnmount(() => {
         <button class="shutter" :disabled="snapping" aria-label="찰칵, 사진 찍기" @click="takeShot"></button>
       </div>
     </template>
-    <span v-if="ghost.show" class="ghost" :style="{ left: ghost.x + 'px', top: ghost.y + 'px' }">{{ ghost.icon }}</span>
   </div>
 
   <!-- 나머지 페이지 -->

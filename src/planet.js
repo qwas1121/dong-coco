@@ -193,7 +193,7 @@ export function createPlanet(canvas, overlay, opts) {
   const lightMats = ['#ffe27a', '#f3c3d0', '#a8d8ea', '#ff8f8f'].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true }))
   const gifts = []
   const tree = prop(0.62, 2.2, (g) => {
-    const hit = hitBall(0.5, { kind: 'gift' }) // 트리를 눌러도 안 연 선물 하나가 열린다
+    const hit = hitBall(0.5, { kind: 'gift' })
     hit.position.y = 0.45
     g.add(box(0.07, 0.16, 0.07, '#a58a7a', 0, 0.08, 0), hit)
     for (const [r, h, y] of [[0.34, 0.4, 0.32], [0.27, 0.34, 0.55], [0.19, 0.28, 0.76]]) {
@@ -218,7 +218,6 @@ export function createPlanet(canvas, overlay, opts) {
       const gift = group(box(0.17, 0.14, 0.17, c, 0, 0.07, 0), box(0.035, 0.141, 0.175, rib, 0, 0.07, 0), lid, hitBall(0.2, { kind: 'gift' }))
       gift.position.set(x, 0, z)
       gift.userData.lid = lid
-      gift.children.at(-1).userData.gift = gift
       gifts.push(gift)
       g.add(gift)
     })
@@ -234,8 +233,50 @@ export function createPlanet(canvas, overlay, opts) {
       mesh(ball8, coal, -0.04, 0.42, 0.095, 0.015), mesh(ball8, coal, 0.04, 0.42, 0.095, 0.015))
   })
   tree.visible = snowman.visible = false
+
+  // ── 새해: 떡국 한 그릇, 복주머니, 별 뒤로 떠오르는 해 ──
+  const tteokguk = prop(0.5, 1.05, (g) => {
+    const cyl = (rt, rb, h, color, y) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 24), L(color))
+      m.position.y = y
+      return m
+    }
+    g.add(cyl(0.16, 0.1, 0.12, '#fbf7f2', 0.06), cyl(0.15, 0.15, 0.012, '#f3ead8', 0.11)) // 하얀 그릇, 뽀얀 국물
+    for (let i = 0; i < 7; i++) { // 어슷 썬 떡
+      const a = i * 0.9, r = 0.03 + (i % 3) * 0.035
+      const tk = mesh(ball8, L('#ffffff'), Math.cos(a) * r, 0.12, Math.sin(a) * r)
+      tk.scale.set(0.035, 0.01, 0.022)
+      tk.rotation.y = a
+      g.add(tk)
+    }
+    g.add(mesh(new THREE.BoxGeometry(0.06, 0.006, 0.012), L('#ffd45a'), 0.02, 0.128, -0.02), mesh(new THREE.BoxGeometry(0.05, 0.006, 0.012), L('#7cc46a'), -0.03, 0.128, 0.03)) // 지단, 파
+    const hit = hitBall(0.25, { kind: 'tteok' })
+    hit.position.y = 0.08
+    g.add(hit)
+    g.scale.setScalar(1.3)
+  })
+  const pouch = prop(0.85, 1.2, (g) => { // 복주머니: 다홍 주머니 + 노란 끈
+    const body = mesh(ball8, L('#e5525e'), 0, 0.12, 0)
+    body.scale.set(0.12, 0.11, 0.12)
+    const neck = mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.06, 12), L('#e5525e'), 0, 0.245, 0)
+    const tie = mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 16).rotateX(Math.PI / 2), L('#ffd45a'), 0, 0.235, 0)
+    const frill = mesh(ball8, L('#e5525e'), 0, 0.3, 0)
+    frill.scale.set(0.06, 0.04, 0.06)
+    const knot = mesh(ball8, L('#ffd45a'), 0, 0.2, 0.11, 0.025)
+    const hit = hitBall(0.25, { kind: 'pouch' })
+    hit.position.y = 0.15
+    g.add(body, neck, tie, frill, knot, hit)
+    g.scale.setScalar(1.2)
+  })
+  tteokguk.visible = pouch.visible = false
+  const sunRise = new THREE.Group() // 카메라에 붙여서 늘 별 뒤에서 떠오른다
+  sunRise.add(mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: '#ff9a3c', toneMapped: false }), 0, 0, 0, 2.2),
+    mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: '#ffbe73', transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }), 0, 0, 0.5, 3.2))
+  sunRise.position.set(0, -6, -40)
+  sunRise.visible = false
+  camera.add(sunRise)
   // 트리·눈사람은 지나갈 수 없다: 안으로 들어온 점은 가장자리로 밀어낸다 (반지름은 별 중심에서 본 각)
-  const blocks = [[tree, 0.3], [snowman, 0.17]]
+  const blocks = [[tree, 0.3], [snowman, 0.17], [tteokguk, 0.13], [pouch, 0.11]]
   const _goal = V()
   function keepOut(p) {
     for (const [o, r] of blocks) {
@@ -262,7 +303,7 @@ export function createPlanet(canvas, overlay, opts) {
       g.add(m)
     }
   }
-  prop(0.98, 1.57, (g) => { // 추억 상자: 누르면 추억 도감으로 간다
+  prop(0.98, 1.57, (g) => { // 추억 상자: 여는 건 아래 추억 버튼으로. 누르면 아이들이 한마디
     const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), L('#9c7b6b'))
     lid.position.y = 0.2
     const hit = hitBall(0.3, { kind: 'chest' })
@@ -592,6 +633,31 @@ export function createPlanet(canvas, overlay, opts) {
     h.rotation.z = -0.12
     return h
   }
+  // 복건: 까만 두건 + 뒤로 늘어진 자락 + 다홍 끈. 얼굴 쪽이 +z
+  const makeBokgeon = () => {
+    const ink = L('#2b2340')
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), ink)
+    cap.scale.set(1, 0.85, 1)
+    const flap = mesh(new THREE.BoxGeometry(0.42, 0.5, 0.04), ink, 0, -0.05, -0.27)
+    flap.rotation.x = 0.25
+    const ridge = mesh(ball8, ink, 0, 0.22, -0.04) // 정수리에서 뒤로 접힌 주름
+    ridge.scale.set(0.05, 0.06, 0.22)
+    const tie = (x) => mesh(new THREE.BoxGeometry(0.035, 0.26, 0.03), L('#e5525e'), x, -0.1, -0.02) // 양옆으로 늘어진 끈
+    return group(cap, flap, ridge, tie(-0.3), tie(0.3))
+  }
+  // 색동 목도리: 고리를 따라 다섯 빛깔 띠
+  const scarfGeo = new THREE.TorusGeometry(0.3, 0.1, 8, 40)
+  {
+    const SAEKDONG = ['#e5525e', '#ffd45a', '#7cc46a', '#6aa8e5', '#f3a6c8'].map((c) => new THREE.Color(c))
+    const pos = scarfGeo.attributes.position, col = []
+    for (let i = 0; i < pos.count; i++) {
+      const a = Math.atan2(pos.getY(i), pos.getX(i)) + Math.PI
+      SAEKDONG[Math.floor((a / (Math.PI * 2)) * 15) % 5].toArray(col, i * 3)
+    }
+    scarfGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    scarfGeo.rotateX(Math.PI / 2)
+  }
+  const redScarf = L('#e05a5a'), saekdong = new THREE.MeshLambertMaterial({ vertexColors: true })
   const loader = new GLTFLoader()
   const soften = (root) => root.traverse((o) => {
     if (!o.isMesh) return
@@ -722,7 +788,12 @@ export function createPlanet(canvas, overlay, opts) {
       d.santa.scale.setScalar(1.25)
       d.santa.traverse((m) => (m.castShadow = true))
       bone('hat').add(d.santa)
-      d.scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.1, 8, 24).rotateX(Math.PI / 2), L('#e05a5a'))
+      d.bok = makeBokgeon()
+      d.bok.rotation.y = d.faceYaw // 자락이 머리 뒤로 가게 얼굴 방향에 맞춘다
+      d.bok.scale.setScalar(1.25)
+      d.bok.traverse((m) => (m.castShadow = true))
+      bone('hat').add(d.bok)
+      d.scarf = new THREE.Mesh(scarfGeo, redScarf)
       d.parts.head.add(d.scarf)
       if (file.includes('-baby')) { // 뽀짝 모델은 머리가 커서 목도리를 목 아래로 내리고 넓힌다
         d.scarf.position.set(0, -0.17, 0)
@@ -748,8 +819,10 @@ export function createPlanet(canvas, overlay, opts) {
   function dress() {
     for (const d of dogs) if (d.ready) {
       d.hat.visible = look.mode === 'birthday'
-      d.santa.visible = look.xmas && !d.hat.visible
-      d.scarf.visible = !!look.xmas
+      d.bok.visible = !!look.newyear && !d.hat.visible
+      d.santa.visible = look.xmas && !d.hat.visible && !d.bok.visible
+      d.scarf.visible = !!(look.xmas || look.newyear)
+      d.scarf.material = look.newyear ? saekdong : redScarf
     }
   }
 
@@ -851,12 +924,13 @@ export function createPlanet(canvas, overlay, opts) {
     const mood = still && !near ? d.mood : ''
     d.hz = damp(d.hz ?? 0, mood === 'tilt' ? d.headTilt : 0, dt, 5)
     d.hy = damp(d.hy ?? d.yaw0, d.yaw0 + (mood === 'look' ? d.headYaw : 0), dt, 4)
-    d.hx = damp(d.hx ?? 0, d.anim === 'eat' ? 0.55 + Math.sin(t * 16) * 0.12 : near ? -0.45 : mood === 'sniff' ? 0.45 + Math.sin(t * 22) * 0.05 : 0, dt, 12)
+    d.hx = damp(d.hx ?? 0, d.anim === 'bow' ? 0.6 : d.anim === 'eat' ? 0.55 + Math.sin(t * 16) * 0.12 : near ? -0.45 : mood === 'sniff' ? 0.45 + Math.sin(t * 22) * 0.05 : 0, dt, 12)
     d.walk = damp(d.walk ?? 0, moving ? 1 : 0, dt, 6) // 걸을 땐 발걸음 따라 고개가 끄덕이고 살랑인다
     P.head.rotation.z = d.hz + Math.sin(d.phase) * 0.07 * d.walk
     P.head.rotation.y = d.hy + Math.sin(d.phase + 0.6) * 0.12 * d.walk
     P.head.rotation.x = d.hx + Math.sin(d.phase * 2) * 0.08 * d.walk
     d.tilt.rotation.z = damp(d.tilt.rotation.z, d.belly ? 1.75 : 0, dt, 6)
+    d.tilt.rotation.x = damp(d.tilt.rotation.x, d.anim === 'bow' ? 0.45 : 0, dt, 5) // 세배: 몸을 앞으로 숙인다
     const hop = activity === 'chase' ? 0.1 : 0.04 // 나비 쫓을 땐 깡총깡총
     d.tilt.position.y = damp(d.tilt.position.y, d.belly ? 0.15 : moving ? Math.abs(Math.sin(d.phase)) * hop : 0, dt, 14)
     for (const e of d.eyes) e.scale.y = damp(e.scale.y, happy ? 0.12 : 1, dt, 16)
@@ -915,6 +989,42 @@ export function createPlanet(canvas, overlay, opts) {
     keepOut(boneDir.copy(d)) // 트리 밑 선물에서 나온 간식도 강아지가 닿는 곳에 떨어진다
     boneFall = 0.6
     scene.add(bone)
+  }
+  // 떡국: 둘이 그릇 양쪽에 와서 먹는다
+  function eatTteok() {
+    if (activity) return busy()
+    poke()
+    activity = 'tteok'
+    const at = tteokguk.position.clone().normalize(), side = V().crossVectors(at, camFlat()).normalize()
+    let done = 0
+    dogs.forEach((d, i) => goTo(d, at.clone().addScaledVector(side, i ? 0.09 : -0.09).normalize(), 0.9, () => {
+      d.h.copy(at).addScaledVector(d.p, -at.dot(d.p)).normalize()
+      act(d, 'eat', 2.6, () => {
+        hearts(d)
+        if (++done < 2) return
+        activity = null
+        opts.onToast('동이랑 코코가 떡국 먹고 한 살 더 먹었어!')
+      })
+    }, 0.05))
+  }
+  // 세배: 둘이 앞으로 나란히 와서 이쪽을 보고 꾸벅
+  function sebae() {
+    if (activity) return busy()
+    poke()
+    activity = 'sebae'
+    let done = 0
+    dogs.forEach((d, i) => goTo(d, keepOut(front(i ? 0.12 : -0.12)), 1, () => {
+      const c = camera.position.clone().addScaledVector(d.p, -R)
+      c.addScaledVector(d.p, -c.dot(d.p)).normalize()
+      d.h.copy(c.applyAxisAngle(d.p, -d.faceYaw))
+      if (++done < 2) return
+      for (const x of dogs) act(x, 'bow', 1.6, () => {
+        hearts(x, 4)
+        if (x !== dogs[1]) return
+        activity = null
+        opts.onToast('동이랑 코코가 세배했어! 새해 복 많이 받아')
+      })
+    }))
   }
   // 선물 상자: 뚜껑이 열리고 간식이나 공이 나온다. 조금 뒤 다시 포장된다
   function openGift(gift) {
@@ -1301,13 +1411,14 @@ export function createPlanet(canvas, overlay, opts) {
     if (e.type === 'pointerup' && u && down.moved < 10 && e.timeStamp - down.at < 500) {
       poke()
       if (u.kind === 'dog') faceCamera(u.dog, say(u.dog, opts.pickLine(u.dog.id)))
-      else if (u.kind === 'butterfly') chase(u.b)
+      else if (['butterfly', 'tteok', 'pouch', 'gift', 'chest'].includes(u.kind)) { // 놀이는 놀기 버튼으로만. 소품을 누르면 아무 아이나 한마디
+        const d = dogs[Math.floor(Math.random() * dogs.length)]
+        faceCamera(d, say(d, opts.pickLine(d.id)))
+      }
       else if (u.kind === 'mail') opts.onGoto('letters')
       else if (u.kind === 'flower') opts.onFlower(u.entry)
-      else if (u.kind === 'chest') opts.onChest()
       else if (u.kind === 'memory') opts.onMemory()
       else if (u.kind === 'cake' && cake.visible && flames.some((fl) => fl.visible)) opts.onToast('케이크를 꾹 누르면 촛불을 하나씩 불어서 꺼')
-      else if (u.kind === 'gift' && tree.visible) openGift(u.gift || gifts.find((g) => g.userData.lid.visible) || gifts[0])
       else if (u.kind === 'paw') { pawPulse = 2; pawMat.opacity = 1; opts.onPaw() }
     }
     down = null
@@ -1331,7 +1442,11 @@ export function createPlanet(canvas, overlay, opts) {
     ground.material.color.set(s.ground)
     for (let i = 0; i < GRASS; i++) grass.setColorAt(i, tint.set(s.grass[i % 5]))
     grass.instanceColor.needsUpdate = true
-    skyTo.set(look.mode === 'memorial' && look.time !== 'night' ? '#c4b2e2' : SKY[look.time]) // 기일엔 포근한 보랏빛
+    const dawn = look.newyear && look.time !== 'night' && look.mode !== 'memorial'
+    skyTo.set(look.mode === 'memorial' && look.time !== 'night' ? '#c4b2e2' : dawn ? '#f7cdb4' : SKY[look.time]) // 기일엔 포근한 보랏빛, 새해엔 해 뜨는 빛
+    if (dawn && !sunRise.visible) sunRise.position.y = reduced ? 3.8 : -6 // 켤 때마다 다시 떠오른다
+    sunRise.visible = dawn
+    tteokguk.visible = pouch.visible = !!look.newyear
     if (reduced) scene.background.copy(skyTo)
     sun.intensity = SUN[look.time] * 1.76
     hemi.intensity = SUN[look.time] * 1.36
@@ -1447,7 +1562,8 @@ export function createPlanet(canvas, overlay, opts) {
     if (!reduced) {
       balloons.position.y = Math.sin(t * 0.8) * 0.08
       for (const f of flames) f.scale.y = 0.028 + Math.sin(t * 18 + f.position.x * 40) * 0.006
-      if (look.mode === 'birthday' && t > nextFire) { firework(); nextFire = t + 0.5 + Math.random() * 0.9 }
+      if ((look.mode === 'birthday' || (look.newyear && look.time === 'night')) && t > nextFire) { firework(); nextFire = t + 0.5 + Math.random() * (look.newyear ? 2.5 : 0.9) }
+      if (sunRise.visible) sunRise.position.y = damp(sunRise.position.y, 3.8, dt, 0.35) // 천천히 떠오른다
       if (tree.visible) lightMats.forEach((m, k) => (m.opacity = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.6 + k * 0.8))))
       lanterns.rotation.y += dt * 0.04
       lanterns.position.y = Math.sin(t * 0.5) * 0.12
@@ -1486,6 +1602,11 @@ export function createPlanet(canvas, overlay, opts) {
       c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height)
       return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85))
     },
+    chaseButterfly: () => chase(butterflies[Math.floor(Math.random() * butterflies.length)]),
+    eatTteok,
+    sebae,
+    openGift: () => openGift(gifts.find((g) => g.userData.lid.visible) || gifts[0]),
+    celebrate() { for (let i = 0; i < 10; i++) setTimeout(firework, i * 300) },
     photoMode, setLook, setLetters, setLanterns, setOfferings, showMemory, dropSnack, throwBall,
     say: (id, text) => say(dogs.find((d) => d.id === id), text),
     dispose() {
